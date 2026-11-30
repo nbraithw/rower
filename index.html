@@ -1,0 +1,4199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ErgData Pro — Rowing Performance Monitor</title>
+
+  <style>
+    /* =====================================================================
+       1. DESIGN TOKENS & BASE RESET (Self-Contained, Zero External Deps)
+       ===================================================================== */
+    :root {
+      --bg-app: #0A0C10;
+      --bg-surface: #131720;
+      --bg-surface-hover: #1A202C;
+      --bg-input: #0D1119;
+      --border-subtle: #1F2636;
+      --border-strong: #2E384D;
+
+      --accent-cyan: #00E5FF;
+      --accent-cyan-dim: rgba(0, 229, 255, 0.14);
+      --accent-amber: #FF9F1C;
+      --accent-amber-dim: rgba(255, 159, 28, 0.15);
+      --accent-emerald: #10B981;
+      --accent-emerald-dim: rgba(16, 185, 129, 0.16);
+      --accent-crimson: #FF3B5C;
+      --accent-crimson-dim: rgba(255, 59, 92, 0.16);
+      --accent-coral: #FF4D6D;
+
+      --text-primary: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #64748B;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      overflow-x: hidden;
+      line-height: 1.4;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+      font-family: var(--font-mono);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--bg-app);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-subtle);
+      border-radius: 999px;
+    }
+
+    /* Animations */
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.9); }
+    }
+    .animate-pulse-dot {
+      animation: pulseDot 1.6s infinite ease-in-out;
+    }
+
+    @keyframes hrHeartbeat {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      18% { transform: scale(1.42); opacity: 1; }
+      35% { transform: scale(0.92); opacity: 0.85; }
+      52% { transform: scale(1.25); opacity: 1; }
+    }
+    .hr-beat-active {
+      animation: hrHeartbeat var(--hr-beat-duration, 0.85s) infinite ease-in-out;
+    }
+
+    /* =====================================================================
+       2. TOP HEADER & ACTION TOOLBAR
+       ===================================================================== */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(10, 12, 16, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 10px 16px;
+    }
+
+    .header-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent-cyan-dim);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent-cyan);
+      flex-shrink: 0;
+    }
+
+    .brand-title-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #fff;
+    }
+
+    .brand-title span {
+      color: var(--accent-cyan);
+    }
+
+    .brand-subtitle {
+      margin: 2px 0 0 0;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: #171D29;
+      color: #94A3B8;
+      border: 1px solid var(--border-strong);
+    }
+
+    .status-pill.connected-ble {
+      background: var(--accent-emerald-dim);
+      color: var(--accent-emerald);
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+
+    .status-pill.connected-demo {
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+      border-color: rgba(0, 229, 255, 0.45);
+    }
+
+    .status-pill.connected-hrm-crimson {
+      background: var(--accent-crimson-dim);
+      color: var(--accent-crimson);
+      border-color: rgba(255, 59, 92, 0.45);
+    }
+
+    .status-pill.connected-hrm-amber {
+      background: var(--accent-amber-dim);
+      color: var(--accent-amber);
+      border-color: rgba(255, 159, 28, 0.45);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #64748B;
+    }
+    .status-pill.connected-ble .status-dot { background: var(--accent-emerald); }
+    .status-pill.connected-demo .status-dot { background: var(--accent-cyan); }
+    .status-pill.connected-hrm-crimson .status-dot { background: var(--accent-crimson); }
+    .status-pill.connected-hrm-amber .status-dot { background: var(--accent-amber); }
+
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-family: var(--font-sans);
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: var(--bg-surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-cyan {
+      background: var(--accent-cyan);
+      color: #05080D;
+      border-color: var(--accent-cyan);
+      font-weight: 800;
+    }
+    .btn-cyan:hover {
+      background: #33ECFF;
+      border-color: #33ECFF;
+    }
+
+    .btn-hrm {
+      color: var(--accent-crimson);
+      border-color: rgba(255, 59, 92, 0.45);
+    }
+    .btn-hrm:hover {
+      background: rgba(255, 59, 92, 0.12);
+    }
+
+    .btn-demo-active {
+      border-color: rgba(0, 229, 255, 0.65);
+      color: var(--accent-cyan);
+      background: rgba(0, 229, 255, 0.08);
+    }
+
+    .badge-count {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 800;
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+    }
+
+    /* Segmented Layout Mode Switcher (Auto | Simple | Full) */
+    .layout-switcher {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-app);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .layout-mode-btn {
+      padding: 5px 9px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: 0.7rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .layout-mode-btn:hover {
+      color: var(--text-primary);
+    }
+    .layout-mode-btn.active {
+      background: var(--accent-cyan);
+      color: #05080D;
+    }
+
+    /* Compact Header Transport Controls (Visible in Simple Mode) */
+    .header-transport-group {
+      display: none;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-compact-start {
+      background: var(--accent-emerald);
+      color: #04100B;
+      border-color: var(--accent-emerald);
+      font-weight: 800;
+      padding: 6px 11px;
+    }
+    .btn-compact-pause {
+      background: var(--accent-amber);
+      color: #140B00;
+      border-color: var(--accent-amber);
+      font-weight: 800;
+      padding: 6px 11px;
+    }
+    .btn-compact-save {
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+      border-color: rgba(0, 229, 255, 0.45);
+      padding: 6px 10px;
+    }
+
+    /* HRM Dropdown */
+    .dropdown-wrapper {
+      position: relative;
+    }
+
+    .dropdown-menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      width: 280px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 6px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+      z-index: 60;
+    }
+
+    .dropdown-header {
+      padding: 6px 10px;
+      font-size: 0.66rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: 4px;
+    }
+
+    .dropdown-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .dropdown-item:hover {
+      background: var(--bg-app);
+    }
+
+    .dropdown-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-top: 4px;
+      flex-shrink: 0;
+    }
+
+    .dropdown-item-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #fff;
+    }
+    .dropdown-item-sub {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    /* =====================================================================
+       3. DEMO SIMULATION STRIP
+       ===================================================================== */
+    .demo-bar {
+      background: #0F1522;
+      border-bottom: 1px solid rgba(0, 229, 255, 0.3);
+      padding: 10px 16px;
+    }
+
+    .demo-bar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .demo-presets {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .demo-label {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent-cyan);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-right: 4px;
+    }
+
+    .sim-preset-btn {
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+      cursor: pointer;
+    }
+    .sim-preset-btn.active {
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+      border-color: rgba(0, 229, 255, 0.55);
+    }
+
+    .demo-sliders {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent-cyan);
+      width: 110px;
+      cursor: pointer;
+    }
+
+    /* =====================================================================
+       4. MAIN DASHBOARD LAYOUT & CARDS
+       ===================================================================== */
+    .dashboard-main {
+      flex: 1;
+      width: 100%;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 14px 16px 24px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .card-glow-cyan {
+      box-shadow: 0 0 28px rgba(0, 229, 255, 0.11);
+      border-color: rgba(0, 229, 255, 0.28);
+    }
+    .card-glow-amber {
+      box-shadow: 0 0 24px rgba(255, 159, 28, 0.14);
+      border-color: rgba(255, 159, 28, 0.4);
+    }
+    .card-glow-crimson {
+      box-shadow: 0 0 26px rgba(255, 59, 92, 0.18);
+      border-color: rgba(255, 59, 92, 0.5);
+    }
+
+    /* Workout Banner */
+    .workout-banner {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+    }
+
+    .workout-banner-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .phase-badge {
+      padding: 5px 11px;
+      border-radius: 10px;
+      font-size: 0.72rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+    }
+    .phase-badge.work {
+      background: var(--accent-emerald-dim);
+      color: var(--accent-emerald);
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+    .phase-badge.rest {
+      background: var(--accent-amber-dim);
+      color: var(--accent-amber);
+      border-color: rgba(255, 159, 28, 0.45);
+    }
+
+    .workout-title {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .workout-sub {
+      margin: 2px 0 0 0;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .workout-banner-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-left: auto;
+    }
+
+    .stroke-cycle-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+    }
+
+    .micro-label {
+      font-size: 0.65rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .stroke-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .stroke-track {
+      width: 84px;
+      height: 8px;
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .stroke-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent-cyan);
+      transition: width 0.07s linear;
+    }
+
+    .remaining-box {
+      padding-left: 14px;
+      border-left: 1px solid var(--border-subtle);
+      text-align: right;
+    }
+
+    .remaining-val {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    /* Telemetry Grid: 5fr Hero Pace + 7fr Right Metrics on Desktop */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    @media (min-width: 980px) {
+      .telemetry-grid {
+        grid-template-columns: 5fr 7fr;
+      }
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-label {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94A3B8;
+    }
+
+    .card-label-cyan {
+      color: var(--accent-cyan);
+    }
+
+    .unit-tag {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .hero-pace-value {
+      font-size: clamp(3.6rem, 7vw, 5.8rem);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      color: #fff;
+      margin: 18px 0;
+      text-align: center;
+    }
+
+    @media (min-width: 640px) {
+      .hero-pace-value {
+        text-align: left;
+      }
+    }
+
+    .hero-sub-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .sub-metric-val {
+      display: block;
+      font-size: 0.96rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    /* Right 6-Card Grid */
+    .secondary-metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+
+    @media (min-width: 640px) {
+      .secondary-metrics-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+
+    .giant-metric {
+      font-size: clamp(2.1rem, 3.8vw, 2.95rem);
+      font-weight: 800;
+      line-height: 1.05;
+      color: #fff;
+      margin: 10px 0;
+    }
+
+    .medium-metric {
+      font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+      font-weight: 800;
+      line-height: 1.05;
+      color: #fff;
+      margin: 10px 0;
+    }
+
+    .card-footer-stats {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      padding-top: 8px;
+      border-top: 1px solid rgba(31, 38, 54, 0.85);
+    }
+
+    .card-footer-stats strong {
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    /* Heart Rate Card Extras */
+    .hr-card-span {
+      grid-column: span 2;
+    }
+    @media (min-width: 640px) {
+      .hr-card-span {
+        grid-column: span 1;
+      }
+    }
+
+    .hr-main-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 8px 0;
+    }
+
+    .hr-zone-bar-track {
+      width: 100%;
+      height: 6px;
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+
+    .hr-zone-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent-crimson);
+      transition: width 0.25s ease, background-color 0.25s ease;
+    }
+
+    .max-hr-btn {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+    .max-hr-btn:hover {
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    /* =====================================================================
+       5. LIVE ROLLING TELEMETRY CANVAS
+       ===================================================================== */
+    .chart-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .chart-legends {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-line {
+      width: 12px;
+      height: 2.5px;
+      border-radius: 2px;
+    }
+
+    .chart-toggles {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg-app);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .toggle-chip {
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    .toggle-chip.active-amber {
+      background: var(--bg-surface);
+      color: var(--accent-amber);
+    }
+    .toggle-chip.active-crimson {
+      background: var(--accent-crimson-dim);
+      color: var(--accent-crimson);
+      border-color: rgba(255, 59, 92, 0.4);
+    }
+
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      height: 185px;
+      border-radius: 12px;
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+
+    #telemetry-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* =====================================================================
+       6. SPLITS TABLE
+       ===================================================================== */
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      margin-top: 8px;
+    }
+
+    .splits-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      text-align: left;
+    }
+
+    .splits-table th {
+      padding: 7px 10px;
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .splits-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(31, 38, 54, 0.6);
+      color: var(--text-secondary);
+    }
+
+    /* =====================================================================
+       7. STICKY BOTTOM TRANSPORT BAR
+       ===================================================================== */
+    .transport-footer {
+      position: sticky;
+      bottom: 0;
+      z-index: 30;
+      background: rgba(10, 12, 16, 0.96);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid var(--border-subtle);
+      padding: 10px 16px;
+    }
+
+    .transport-grid {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    @media (min-width: 640px) {
+      .transport-grid {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+
+    .transport-btn {
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 0.86rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+    .transport-btn:active {
+      transform: scale(0.98);
+    }
+
+    .transport-start {
+      background: var(--accent-emerald);
+      color: #04100B;
+      border-color: var(--accent-emerald);
+    }
+    .transport-start:hover {
+      background: #34D399;
+    }
+
+    .transport-pause {
+      background: var(--accent-amber);
+      color: #140B00;
+      border-color: var(--accent-amber);
+    }
+
+    .transport-save {
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+      border-color: rgba(0, 229, 255, 0.45);
+    }
+    .transport-save:hover {
+      background: rgba(0, 229, 255, 0.24);
+    }
+
+    .transport-reset:hover {
+      background: rgba(255, 77, 109, 0.14);
+      border-color: rgba(255, 77, 109, 0.45);
+      color: var(--accent-coral);
+    }
+
+    /* =====================================================================
+       8. MODALS & TOAST NOTIFICATIONS
+       ===================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      width: 100%;
+      max-width: 680px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+    }
+
+    .modal-card.wide {
+      max-width: 880px;
+    }
+
+    .modal-card.narrow {
+      max-width: 440px;
+    }
+
+    .modal-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .modal-sub {
+      margin: 2px 0 0 0;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .modal-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    @media (min-width: 560px) {
+      .preset-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+
+    .preset-card {
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 11px;
+      text-align: left;
+      cursor: pointer;
+      color: var(--text-primary);
+    }
+    .preset-card:hover {
+      border-color: var(--accent-cyan);
+      background: var(--bg-surface-hover);
+    }
+
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: var(--bg-app);
+      padding: 4px;
+      border-radius: 11px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .mode-tab-btn {
+      padding: 8px 6px;
+      border-radius: 8px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      background: transparent;
+      color: var(--text-muted);
+      border: none;
+      cursor: pointer;
+    }
+    .mode-tab-btn.active {
+      background: var(--bg-surface);
+      color: var(--accent-cyan);
+    }
+
+    .form-box {
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .form-grid-3 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    @media (min-width: 540px) {
+      .form-grid-3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+
+    .field-label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+    }
+
+    .field-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+    .field-input:focus {
+      outline: none;
+      border-color: var(--accent-cyan);
+    }
+
+    .history-item {
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .history-metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+      font-family: var(--font-mono);
+    }
+    @media (min-width: 640px) {
+      .history-metrics {
+        grid-template-columns: repeat(6, 1fr);
+      }
+    }
+
+    /* =====================================================================
+       9. SIMPLE MODE (LANDSCAPE PHONE PM5-STYLE EDGE-TO-EDGE MONITOR)
+       ===================================================================== */
+    .simple-progress-track {
+      display: none;
+      width: 100%;
+      height: 5px;
+      background: var(--bg-app);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .simple-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent-cyan);
+      transition: width 0.2s ease;
+    }
+
+    .simple-inline-avg {
+      display: none;
+    }
+
+    /* Active Simple Mode Overrides */
+    body.layout-simple {
+      height: 100vh;
+      height: 100dvh;
+      min-height: 100dvh;
+      overflow: hidden;
+    }
+
+    body.layout-simple .app-header {
+      padding: 5px 10px;
+      flex-shrink: 0;
+    }
+
+    body.layout-simple .header-inner {
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    body.layout-simple .brand-subtitle,
+    body.layout-simple .brand-logo,
+    body.layout-simple #btn-toggle-voice,
+    body.layout-simple .btn-label-full {
+      display: none !important;
+    }
+
+    body.layout-simple .brand-title {
+      font-size: 0.86rem;
+    }
+
+    body.layout-simple .status-pill {
+      padding: 2px 7px;
+      font-size: 0.62rem;
+    }
+
+    body.layout-simple .toolbar-actions {
+      gap: 5px;
+      flex-wrap: nowrap;
+    }
+
+    body.layout-simple .toolbar-actions .btn {
+      padding: 5px 8px;
+      font-size: 0.7rem;
+      border-radius: 8px;
+    }
+
+    body.layout-simple .header-transport-group {
+      display: inline-flex;
+    }
+
+    /* Compact Demo Sim Strip in Simple Mode */
+    body.layout-simple .demo-bar {
+      padding: 4px 10px;
+      flex-shrink: 0;
+    }
+
+    body.layout-simple .demo-bar-inner {
+      gap: 6px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+    }
+
+    body.layout-simple .demo-label {
+      display: none;
+    }
+
+    body.layout-simple .sim-preset-btn {
+      padding: 3px 7px;
+      font-size: 0.65rem;
+      white-space: nowrap;
+    }
+
+    body.layout-simple .demo-sliders {
+      gap: 8px;
+      flex-wrap: nowrap;
+    }
+
+    body.layout-simple .slider-group {
+      font-size: 0.65rem;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    body.layout-simple input[type="range"] {
+      width: 68px;
+    }
+
+    /* Full-Height Zero-Scroll Dashboard Main in Simple Mode */
+    body.layout-simple .dashboard-main {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 6px 10px 8px 10px;
+      gap: 6px;
+      max-width: 100%;
+    }
+
+    /* Slim Workout Status Strip in Simple Mode */
+    body.layout-simple .workout-banner {
+      padding: 5px 10px;
+      border-radius: 10px;
+      flex-shrink: 0;
+      gap: 8px;
+    }
+
+    body.layout-simple .workout-target-subtext,
+    body.layout-simple #workout-target-subtext {
+      display: none;
+    }
+
+    body.layout-simple .workout-title {
+      font-size: 0.8rem;
+    }
+
+    body.layout-simple .phase-badge {
+      padding: 2px 7px;
+      font-size: 0.64rem;
+    }
+
+    body.layout-simple .remaining-box {
+      padding-left: 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    body.layout-simple .remaining-val {
+      font-size: 0.95rem;
+    }
+
+    body.layout-simple .stroke-track {
+      width: 56px;
+      height: 6px;
+    }
+
+    /* Hide Chart, Splits Table, and Bottom Footer in Simple Mode */
+    body.layout-simple #telemetry-chart-section,
+    body.layout-simple #live-splits-section,
+    body.layout-simple .transport-footer {
+      display: none !important;
+    }
+
+    /* Edge-to-Edge 3x2 / 2x3 High-Contrast Metric Grid in Simple Mode */
+    body.layout-simple .telemetry-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1.15fr 1.85fr;
+      gap: 6px;
+    }
+
+    body.layout-simple .secondary-metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      gap: 6px;
+      min-height: 0;
+    }
+
+    body.layout-simple .card {
+      padding: 8px 11px;
+      border-radius: 12px;
+      min-height: 0;
+    }
+
+    body.layout-simple .hero-pace-value {
+      font-size: clamp(2.6rem, 11.5vh, 4.6rem);
+      margin: auto 0;
+      text-align: left;
+    }
+
+    body.layout-simple .giant-metric {
+      font-size: clamp(1.85rem, 8.8vh, 3.2rem);
+      margin: auto 0;
+    }
+
+    body.layout-simple .medium-metric {
+      font-size: clamp(1.65rem, 7.8vh, 2.8rem);
+      margin: auto 0;
+    }
+
+    body.layout-simple .hr-card-span {
+      grid-column: span 1 !important;
+    }
+
+    body.layout-simple .hr-main-row {
+      margin: auto 0;
+    }
+
+    body.layout-simple .hr-zone-bar-track {
+      margin-bottom: 4px;
+      height: 5px;
+    }
+
+    body.layout-simple .card-footer-stats {
+      padding-top: 4px;
+      font-size: 0.66rem;
+    }
+
+    body.layout-simple .hero-sub-grid {
+      padding-top: 6px;
+    }
+
+    body.layout-simple .sub-metric-val {
+      font-size: 0.8rem;
+    }
+
+    body.layout-simple .simple-progress-track {
+      display: block;
+    }
+
+    /* Extra-Tight Landscape Phone Height Tuning (e.g. iPhone SE / Android 360px-430px height) */
+    @media (max-height: 440px) and (orientation: landscape) {
+      body.layout-simple .app-header {
+        padding: 3px 8px;
+      }
+      body.layout-simple .workout-banner {
+        padding: 3px 8px;
+      }
+      body.layout-simple .dashboard-main {
+        padding: 4px 8px 5px 8px;
+        gap: 4px;
+      }
+      body.layout-simple .telemetry-grid,
+      body.layout-simple .secondary-metrics-grid {
+        gap: 5px;
+      }
+      body.layout-simple .card {
+        padding: 5px 9px;
+      }
+      body.layout-simple .hero-pace-value {
+        font-size: clamp(2.3rem, 12vh, 3.8rem);
+      }
+      body.layout-simple .giant-metric {
+        font-size: clamp(1.6rem, 9.5vh, 2.7rem);
+      }
+      body.layout-simple .medium-metric {
+        font-size: clamp(1.45rem, 8.5vh, 2.35rem);
+      }
+      body.layout-simple .card-label {
+        font-size: 0.62rem;
+      }
+      body.layout-simple .unit-tag {
+        font-size: 0.6rem;
+      }
+      body.layout-simple .max-hr-btn {
+        padding: 2px 5px;
+        font-size: 0.6rem;
+      }
+    }
+
+    /* Portrait Phone Fallback if user forces Simple Mode vertically */
+    @media (max-width: 639px) and (orientation: portrait) {
+      body.layout-simple .telemetry-grid {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+      body.layout-simple .secondary-metrics-grid {
+        grid-template-columns: repeat(2, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+      }
+    }
+
+    .toast-stack {
+      position: fixed;
+      top: 66px;
+      right: 16px;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 340px;
+      pointer-events: none;
+    }
+
+    .toast-msg {
+      pointer-events: auto;
+      padding: 10px 14px;
+      border-radius: 11px;
+      background: var(--bg-surface);
+      border: 1px solid rgba(0, 229, 255, 0.5);
+      color: #fff;
+      font-size: 0.76rem;
+      font-weight: 700;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .toast-msg.success { border-color: rgba(16, 185, 129, 0.65); color: var(--accent-emerald); }
+    .toast-msg.warn { border-color: rgba(255, 159, 28, 0.65); color: var(--accent-amber); }
+    .toast-msg.error { border-color: rgba(255, 77, 109, 0.75); color: var(--accent-coral); }
+  </style>
+</head>
+<body>
+
+  <!-- Toast Notification Stack -->
+  <div id="toast-container" class="toast-stack"></div>
+
+  <!-- =====================================================================
+       TOP HEADER & CONNECTIVITY BAR
+       ===================================================================== -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 3 2M3 19c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 3 2M14 5l4 4m0 0l-7 7m7-7H9" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">ERGDATA <span>PRO</span></h1>
+            <span id="connection-badge" class="status-pill">
+              <span class="status-dot"></span>
+              <span id="connection-label">Rower Off</span>
+            </span>
+            <span id="hrm-connection-badge" class="status-pill">
+              <span class="status-dot"></span>
+              <span id="hrm-connection-label">HRM Off</span>
+            </span>
+          </div>
+          <p id="device-subtitle" class="brand-subtitle">FTMS 0x1826 / Rower Data 0x2AD1 • BLE &amp; ANT+ HRM Ready</p>
+        </div>
+      </div>
+
+      <div class="toolbar-actions">
+        <!-- Layout Mode Switcher (Auto | Simple | Full) -->
+        <div class="layout-switcher" role="group" aria-label="Dashboard Layout Mode">
+          <button type="button" data-layout-choice="auto" class="layout-mode-btn active" title="Auto-detect landscape phone vs tablet/desktop">Auto</button>
+          <button type="button" data-layout-choice="simple" class="layout-mode-btn" title="Landscape phone edge-to-edge PM5 monitor">Simple</button>
+          <button type="button" data-layout-choice="full" class="layout-mode-btn" title="Full tablet and desktop telemetry dashboard">Full</button>
+        </div>
+
+        <!-- Compact Header Transport Controls (Shown in Simple Mode) -->
+        <div class="header-transport-group">
+          <button id="btn-header-start-pause" type="button" class="btn btn-compact-start">
+            <span id="btn-header-start-label">Start</span>
+          </button>
+          <button id="btn-header-save" type="button" class="btn btn-compact-save" title="Finish & Save Workout">Save</button>
+          <button id="btn-header-reset" type="button" class="btn" style="padding: 6px 8px;" title="Reset Session">↺</button>
+        </div>
+
+        <!-- Connect Rower (Web Bluetooth FTMS) -->
+        <button id="btn-connect-ble" type="button" class="btn btn-cyan">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11" />
+          </svg>
+          <span id="btn-connect-ble-text">Connect Rower</span>
+        </button>
+
+        <!-- Connect HRM Dropdown (BLE 0x180D, ANT+ WebUSB, Simulated Strap) -->
+        <div class="dropdown-wrapper">
+          <button id="btn-connect-hrm" type="button" class="btn btn-hrm">
+            <svg width="15" height="15" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            </svg>
+            <span id="btn-connect-hrm-text">Connect HRM</span>
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+
+          <div id="hrm-dropdown-menu" class="dropdown-menu hidden">
+            <div class="dropdown-header">Select Heart Rate Source</div>
+            <button id="btn-hrm-ble" type="button" class="dropdown-item">
+              <span class="dropdown-dot" style="background: var(--accent-cyan);"></span>
+              <div>
+                <div class="dropdown-item-title">Bluetooth HRM (BLE 0x180D)</div>
+                <div class="dropdown-item-sub">Polar, Garmin, Wahoo, Apple Watch</div>
+              </div>
+            </button>
+            <button id="btn-hrm-ant" type="button" class="dropdown-item">
+              <span class="dropdown-dot" style="background: var(--accent-amber);"></span>
+              <div>
+                <div class="dropdown-item-title">ANT+ USB Stick (2457 MHz)</div>
+                <div class="dropdown-item-sub">WebUSB Garmin/Dynastream ANT+ Stick</div>
+              </div>
+            </button>
+            <button id="btn-hrm-sim" type="button" class="dropdown-item">
+              <span class="dropdown-dot" style="background: var(--accent-crimson);"></span>
+              <div>
+                <div class="dropdown-item-title">Simulated HR Strap</div>
+                <div class="dropdown-item-sub">Physiological HR coupled to rowing watts</div>
+              </div>
+            </button>
+            <div id="hrm-disconnect-wrapper" class="hidden" style="border-top: 1px solid var(--border-subtle); margin-top: 4px; padding-top: 4px;">
+              <button id="btn-hrm-disconnect" type="button" class="dropdown-item" style="color: var(--accent-coral); font-weight: 800; font-size: 0.76rem;">
+                Disconnect Active HRM
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Demo Simulation Mode -->
+        <button id="btn-demo-mode" type="button" class="btn">
+          <span id="demo-indicator" class="status-dot"></span>
+          <span>Demo<span class="btn-label-full"> Sim</span></span>
+        </button>
+
+        <!-- Workouts Modal -->
+        <button id="btn-open-workout" type="button" class="btn" title="Configure Interval Workout">
+          <svg width="15" height="15" fill="none" stroke="var(--accent-amber)" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z" />
+          </svg>
+          <span class="btn-label-full">Workouts</span>
+        </button>
+
+        <!-- History Logbook Modal -->
+        <button id="btn-open-history" type="button" class="btn" title="Workout History Logbook">
+          <svg width="15" height="15" fill="none" stroke="var(--accent-cyan)" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+          <span class="btn-label-full">History</span>
+          <span id="history-count-badge" class="badge-count">0</span>
+        </button>
+
+        <!-- Web Speech Voice Cues Toggle -->
+        <button id="btn-toggle-voice" type="button" class="btn" title="Toggle Web Speech Audio Cues">
+          <svg id="icon-voice-on" width="16" height="16" fill="none" stroke="var(--accent-cyan)" stroke-width="2.1" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          </svg>
+          <svg id="icon-voice-off" class="hidden" width="16" height="16" fill="none" stroke="#64748B" stroke-width="2.1" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       DEMO SIMULATION CONTROL STRIP
+       ===================================================================== -->
+  <section id="demo-controls-bar" class="demo-bar hidden">
+    <div class="demo-bar-inner">
+      <div class="demo-presets">
+        <span class="demo-label">
+          <span class="status-dot animate-pulse-dot" style="background: var(--accent-cyan);"></span>
+          Physics Stroke Simulator
+        </span>
+        <button type="button" data-sim-preset="warmup" class="sim-preset-btn">Warmup (20 SPM)</button>
+        <button type="button" data-sim-preset="steady" class="sim-preset-btn active">Steady (24 SPM)</button>
+        <button type="button" data-sim-preset="race2k" class="sim-preset-btn">2k Race (32 SPM)</button>
+        <button type="button" data-sim-preset="sprint" class="sim-preset-btn">Sprint (38 SPM)</button>
+      </div>
+
+      <div class="demo-sliders">
+        <label class="slider-group">
+          <span>Target SPM:</span>
+          <input id="sim-spm-slider" type="range" min="16" max="44" value="24" />
+          <span id="sim-spm-val" class="tabular-nums" style="color: var(--accent-cyan); min-width: 24px;">24</span>
+        </label>
+        <label class="slider-group">
+          <span>Effort (W):</span>
+          <input id="sim-power-slider" type="range" min="80" max="550" step="5" value="210" />
+          <span id="sim-power-val" class="tabular-nums" style="color: var(--accent-amber); min-width: 38px;">210W</span>
+        </label>
+        <button id="btn-sim-hr-toggle" type="button" class="btn btn-hrm" style="padding: 5px 10px; font-size: 0.72rem;">
+          <span id="sim-hr-dot" class="status-dot" style="background: var(--accent-crimson);"></span>
+          <span id="sim-hr-label">Sim HR: ON</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       MAIN TELEMETRY DASHBOARD
+       ===================================================================== -->
+  <main class="dashboard-main">
+
+    <!-- Active Workout & Stroke Cycle Banner -->
+    <section class="card workout-banner">
+      <div class="workout-banner-left">
+        <span id="interval-phase-badge" class="phase-badge">JUST ROW</span>
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h2 id="workout-title-display" class="workout-title">Just Row — Free Session</h2>
+            <span id="interval-round-badge" class="status-pill hidden" style="color: var(--accent-amber);">Round 1 / 4</span>
+          </div>
+          <p id="workout-target-subtext" class="workout-sub">Open telemetry tracking • Press Start or begin rowing</p>
+        </div>
+      </div>
+
+      <div class="workout-banner-right">
+        <div class="stroke-cycle-box">
+          <span class="micro-label">Stroke Cycle</span>
+          <div class="stroke-bar-wrap">
+            <span id="stroke-phase-label" class="tabular-nums" style="font-size: 0.72rem; font-weight: 700; color: var(--text-secondary);">READY</span>
+            <div class="stroke-track">
+              <div id="stroke-force-bar" class="stroke-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="remaining-box" class="remaining-box hidden">
+          <span id="remaining-label" class="micro-label" style="color: var(--accent-amber);">Remaining</span>
+          <div id="remaining-value" class="remaining-val tabular-nums">2000m</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Giant ErgData Telemetry Grid -->
+    <section class="telemetry-grid">
+
+      <!-- HERO CARD: CURRENT PACE (/500m) -->
+      <div id="hero-pace-card" class="card card-glow-cyan">
+        <div class="card-header">
+          <div>
+            <span class="card-label card-label-cyan">Current Pace</span>
+            <span class="unit-tag" style="margin-left: 6px;">/500m</span>
+          </div>
+          <span id="pace-zone-pill" class="status-pill">Idle</span>
+        </div>
+
+        <div id="metric-current-pace" class="hero-pace-value tabular-nums">0:00.0</div>
+
+        <div class="hero-sub-grid">
+          <div>
+            <span class="micro-label">Avg Pace</span>
+            <span id="metric-avg-pace-sub" class="sub-metric-val tabular-nums">0:00.0</span>
+          </div>
+          <div>
+            <span class="micro-label">Best Split</span>
+            <span id="metric-best-pace" class="sub-metric-val tabular-nums" style="color: var(--accent-emerald);">--:--.-</span>
+          </div>
+          <div style="text-align: right;">
+            <span class="micro-label">Proj. / Finish</span>
+            <span id="metric-projected" class="sub-metric-val tabular-nums" style="color: var(--accent-amber);">--:--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT 6-TILE METRIC MATRIX -->
+      <div class="secondary-metrics-grid">
+
+        <!-- 1. Stroke Rate (SPM) -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-label">Stroke Rate</span>
+            <span class="unit-tag" style="color: var(--accent-amber);">SPM</span>
+          </div>
+          <div id="metric-spm" class="giant-metric tabular-nums">0</div>
+          <div class="card-footer-stats">
+            <span>Avg: <strong id="metric-avg-spm">0</strong></span>
+            <span>Cnt: <strong id="metric-stroke-count">0</strong></span>
+          </div>
+        </div>
+
+        <!-- 2. Distance (m) -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-label">Distance</span>
+            <span class="unit-tag" style="color: var(--accent-cyan);">METERS</span>
+          </div>
+          <div id="metric-distance" class="giant-metric tabular-nums">0</div>
+          <div class="simple-progress-track" aria-hidden="true">
+            <div id="simple-distance-progress" class="simple-progress-fill"></div>
+          </div>
+          <div class="card-footer-stats">
+            <span>Split: <strong id="metric-split-dist">0m</strong></span>
+            <span>Kcal: <strong id="metric-calories">0</strong></span>
+          </div>
+        </div>
+
+        <!-- 3. Heart Rate (BPM) & 5-Zone Gauge -->
+        <div id="card-heart-rate" class="card hr-card-span">
+          <div class="card-header">
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span id="hr-pulse-dot" class="status-dot"></span>
+              <span class="card-label">Heart Rate</span>
+            </div>
+            <span id="hr-zone-pill" class="status-pill">No HR</span>
+          </div>
+
+          <div class="hr-main-row">
+            <div style="display: flex; align-items: baseline; gap: 6px;">
+              <span id="metric-hr-bpm" class="giant-metric tabular-nums" style="margin: 4px 0;">--</span>
+              <span class="unit-tag" style="color: var(--accent-crimson);">BPM</span>
+            </div>
+            <button id="btn-edit-max-hr" type="button" class="max-hr-btn" title="Configure Max HR & Zone Alerts">
+              Max: <span id="display-max-hr">190</span>
+            </button>
+          </div>
+
+          <div class="hr-zone-bar-track">
+            <div id="hr-zone-bar" class="hr-zone-bar-fill"></div>
+          </div>
+
+          <div class="card-footer-stats">
+            <span>Avg: <strong id="metric-avg-hr">--</strong></span>
+            <span>Peak: <strong id="metric-peak-hr">--</strong></span>
+          </div>
+        </div>
+
+        <!-- 4. Elapsed Time -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-label">Elapsed Time</span>
+            <span class="unit-tag">TIME</span>
+          </div>
+          <div id="metric-time" class="medium-metric tabular-nums">00:00.0</div>
+          <div class="card-footer-stats">
+            <span>Int: <strong id="metric-interval-time">00:00</strong></span>
+            <span>Cal/Hr: <strong id="metric-cal-hr">0</strong></span>
+          </div>
+        </div>
+
+        <!-- 5. Power (Watts) -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-label">Power</span>
+            <span class="unit-tag" style="color: var(--accent-emerald);">WATTS</span>
+          </div>
+          <div id="metric-watts" class="giant-metric tabular-nums">0</div>
+          <div class="card-footer-stats">
+            <span>Avg: <strong id="metric-avg-watts">0W</strong></span>
+            <span>Peak: <strong id="metric-peak-watts">0W</strong></span>
+          </div>
+        </div>
+
+        <!-- 6. Average Pace (/500m) -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-label">Avg Pace</span>
+            <span class="unit-tag" style="color: var(--accent-cyan);">/500M</span>
+          </div>
+          <div id="metric-avg-pace-card" class="medium-metric tabular-nums">0:00.0</div>
+          <div class="card-footer-stats">
+            <span>Est 2k: <strong id="metric-est-2k">--:--</strong></span>
+            <span>HRM: <strong id="metric-hrm-proto">NONE</strong></span>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Live Rolling 90s Telemetry Canvas -->
+    <section id="telemetry-chart-section" class="card">
+      <div class="chart-header">
+        <div class="chart-legends">
+          <span class="card-label" style="color: var(--text-primary);">Live Telemetry Trace (90s)</span>
+          <span class="legend-item" style="color: var(--accent-cyan);">
+            <span class="legend-line" style="background: var(--accent-cyan);"></span> Pace (/500m)
+          </span>
+          <span class="legend-item" style="color: var(--text-muted);">
+            <span class="legend-line" style="border-top: 2px dashed #64748B;"></span> Avg Pace
+          </span>
+          <span id="legend-secondary" class="legend-item" style="color: var(--accent-amber);">
+            <span class="legend-line" style="background: var(--accent-amber);"></span> Power (W)
+          </span>
+          <span id="legend-hr" class="legend-item" style="color: var(--accent-crimson);">
+            <span class="legend-line" style="background: var(--accent-crimson);"></span> Heart Rate (BPM)
+          </span>
+        </div>
+
+        <div class="chart-toggles">
+          <button type="button" data-chart-overlay="watts" class="chart-overlay-btn toggle-chip active-amber">Watts</button>
+          <button type="button" data-chart-overlay="spm" class="chart-overlay-btn toggle-chip">SPM</button>
+          <button type="button" data-chart-overlay="none" class="chart-overlay-btn toggle-chip">No Overlay</button>
+          <button id="btn-toggle-hr-trace" type="button" class="toggle-chip active-crimson">HR Trace</button>
+        </div>
+      </div>
+
+      <div class="canvas-container">
+        <canvas id="telemetry-canvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Live Session Splits Table -->
+    <section id="live-splits-section" class="card hidden">
+      <div class="card-header">
+        <span class="card-label" style="color: var(--text-primary);">Session Splits &amp; Intervals</span>
+        <span id="live-splits-count" class="unit-tag">0 splits</span>
+      </div>
+      <div class="table-scroll">
+        <table class="splits-table">
+          <thead>
+            <tr>
+              <th>Split / Int</th>
+              <th>Type</th>
+              <th>Time</th>
+              <th>Dist (m)</th>
+              <th>Avg Pace</th>
+              <th>Avg Watts</th>
+              <th>SPM</th>
+              <th>Avg / Max HR</th>
+            </tr>
+          </thead>
+          <tbody id="live-splits-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =====================================================================
+       STICKY BOTTOM ERGOMETER TRANSPORT BAR
+       ===================================================================== -->
+  <footer class="transport-footer">
+    <div class="transport-grid">
+      <button id="btn-start-pause" type="button" class="transport-btn transport-start">
+        <svg id="icon-play" width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
+          <path d="M8 5v14l11-7z" />
+        </svg>
+        <svg id="icon-pause" class="hidden" width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
+          <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+        </svg>
+        <span id="btn-start-pause-label">Start</span>
+      </button>
+
+      <button id="btn-lap-split" type="button" class="transport-btn">
+        <svg width="17" height="17" fill="none" stroke="var(--accent-cyan)" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 21v-4m0 0V5a2 2 0 012-2h6.5l1 1H21l-3 6 3 6h-8.5l-1-1H5a2 2 0 00-2 2zm9-13.5V9" />
+        </svg>
+        <span>Lap / Split</span>
+      </button>
+
+      <button id="btn-finish-save" type="button" class="transport-btn transport-save">
+        <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+        </svg>
+        <span>Finish &amp; Save</span>
+      </button>
+
+      <button id="btn-reset" type="button" class="transport-btn transport-reset">
+        <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        <span>Reset</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- =====================================================================
+       MODAL 1: WORKOUT SETUP & INTERVAL BUILDER
+       ===================================================================== -->
+  <div id="modal-workout" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Select or Build Workout</h2>
+          <p class="modal-sub">Configure target distance, time, or multi-round intervals with Web Speech cues</p>
+        </div>
+        <button id="btn-close-workout" type="button" class="btn">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div>
+          <span class="micro-label" style="display: block; margin-bottom: 8px;">ErgData Standard Presets</span>
+          <div class="preset-grid">
+            <button type="button" data-workout-preset="just_row" class="preset-card">
+              <div style="font-size: 0.8rem; font-weight: 800; color: var(--accent-cyan);">Just Row</div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Open free session</div>
+            </button>
+            <button type="button" data-workout-preset="2000m" class="preset-card">
+              <div style="font-size: 0.8rem; font-weight: 800;">2000m Test</div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Classic 2k benchmark</div>
+            </button>
+            <button type="button" data-workout-preset="5000m" class="preset-card">
+              <div style="font-size: 0.8rem; font-weight: 800;">5000m Piece</div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Endurance threshold</div>
+            </button>
+            <button type="button" data-workout-preset="20min" class="preset-card">
+              <div style="font-size: 0.8rem; font-weight: 800;">20:00 Steady</div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">Aerobic base builder</div>
+            </button>
+            <button type="button" data-workout-preset="4x1000m" class="preset-card">
+              <div style="font-size: 0.8rem; font-weight: 800; color: var(--accent-amber);">4 × 1000m</div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">2:00 rest intervals</div>
+            </button>
+            <button type="button" data-workout-preset="8x500m" class="preset-card">
+              <div style="font-size: 0.8rem; font-weight: 800; color: var(--accent-amber);">8 × 500m</div>
+              <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">1:00 rest intervals</div>
+            </button>
+          </div>
+        </div>
+
+        <div style="border-top: 1px solid var(--border-subtle); padding-top: 14px;">
+          <span class="micro-label" style="display: block; margin-bottom: 8px;">Custom Workout Configuration</span>
+          <div class="mode-tabs" style="margin-bottom: 12px;">
+            <button type="button" data-wmode="just_row" class="wmode-tab mode-tab-btn active">Just Row</button>
+            <button type="button" data-wmode="distance" class="wmode-tab mode-tab-btn">Distance</button>
+            <button type="button" data-wmode="time" class="wmode-tab mode-tab-btn">Time</button>
+            <button type="button" data-wmode="intervals" class="wmode-tab mode-tab-btn">Intervals</button>
+          </div>
+
+          <div id="wform-just_row" class="wform-panel form-box" style="font-size: 0.78rem; color: var(--text-secondary);">
+            Count-up open session with automatic 500m split markers and manual Lap/Split logging.
+          </div>
+
+          <div id="wform-distance" class="wform-panel form-box hidden">
+            <label for="input-single-distance" class="field-label">Target Distance (meters)</label>
+            <input id="input-single-distance" type="number" min="100" max="50000" step="100" value="2000" class="field-input" />
+          </div>
+
+          <div id="wform-time" class="wform-panel form-box hidden">
+            <div class="form-grid-2">
+              <div>
+                <label for="input-single-minutes" class="field-label">Minutes</label>
+                <input id="input-single-minutes" type="number" min="0" max="180" value="20" class="field-input" />
+              </div>
+              <div>
+                <label for="input-single-seconds" class="field-label">Seconds</label>
+                <input id="input-single-seconds" type="number" min="0" max="59" value="0" class="field-input" />
+              </div>
+            </div>
+          </div>
+
+          <div id="wform-intervals" class="wform-panel form-box hidden">
+            <div class="form-grid-3">
+              <div>
+                <label for="input-int-rounds" class="field-label">Rounds</label>
+                <input id="input-int-rounds" type="number" min="1" max="50" value="4" class="field-input" />
+              </div>
+              <div>
+                <label for="input-int-work-type" class="field-label">Work Basis</label>
+                <select id="input-int-work-type" class="field-input" style="font-family: var(--font-sans);">
+                  <option value="distance">Distance (m)</option>
+                  <option value="time">Time (sec)</option>
+                </select>
+              </div>
+              <div>
+                <label id="label-int-work-val" for="input-int-work-val" class="field-label">Work Distance (m)</label>
+                <input id="input-int-work-val" type="number" min="10" max="20000" step="10" value="1000" class="field-input" />
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div>
+                <label for="input-int-rest-type" class="field-label">Rest Basis</label>
+                <select id="input-int-rest-type" class="field-input" style="font-family: var(--font-sans);">
+                  <option value="time">Time (seconds)</option>
+                  <option value="distance">Distance (meters)</option>
+                </select>
+              </div>
+              <div>
+                <label id="label-int-rest-val" for="input-int-rest-val" class="field-label">Rest Duration (sec)</label>
+                <input id="input-int-rest-val" type="number" min="0" max="3600" step="5" value="120" class="field-input" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button id="btn-cancel-workout" type="button" class="btn">Cancel</button>
+          <button id="btn-apply-workout" type="button" class="btn btn-cyan">Load Workout</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 2: WORKOUT LOGBOOK & CSV EXPORT
+       ===================================================================== -->
+  <div id="modal-history" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Workout Logbook</h2>
+          <p class="modal-sub">Saved locally on this device • Export full telemetry history to CSV</p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button id="btn-export-csv" type="button" class="btn btn-cyan">Export CSV</button>
+          <button id="btn-close-history" type="button" class="btn">✕</button>
+        </div>
+      </div>
+      <div id="history-list-container" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 3: HEART RATE & TRAINING ZONE SETTINGS
+       ===================================================================== -->
+  <div id="modal-hr-settings" class="modal-backdrop hidden">
+    <div class="modal-card narrow">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Heart Rate &amp; Zone Settings</h2>
+          <p class="modal-sub">Configure Max HR for 5-zone physiological calculation</p>
+        </div>
+        <button id="btn-close-hr-settings" type="button" class="btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label for="input-max-hr" class="field-label">Maximum Heart Rate (BPM)</label>
+          <input id="input-max-hr" type="number" min="110" max="230" value="190" class="field-input" />
+          <p style="font-size: 0.7rem; color: var(--text-muted); margin: 6px 0 0 0;">
+            Zones: Z1 &lt;60% • Z2 60–70% • Z3 70–80% • Z4 80–90% • Z5 90–100%
+          </p>
+        </div>
+
+        <label class="form-box" style="flex-direction: row; align-items: center; justify-content: space-between; cursor: pointer;">
+          <div>
+            <div style="font-size: 0.78rem; font-weight: 800; color: #fff;">Web Speech HR Zone Alerts</div>
+            <div style="font-size: 0.7rem; color: var(--text-muted);">Announce entry into Zone 4 Threshold &amp; Zone 5 Max</div>
+          </div>
+          <input id="checkbox-hr-voice-alerts" type="checkbox" checked style="width: 18px; height: 18px; accent-color: var(--accent-crimson);" />
+        </label>
+
+        <div style="display: flex; justify-content: flex-end;">
+          <button id="btn-save-hr-settings" type="button" class="btn btn-cyan" style="background: var(--accent-crimson); border-color: var(--accent-crimson); color: #fff;">
+            Save HR Settings
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       APPLICATION JAVASCRIPT (Defensively Wrapped in DOMContentLoaded)
+       ===================================================================== -->
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      'use strict';
+
+      /* -------------------------------------------------------------------
+       * 1. CONSTANTS & APPLICATION STATE
+       * ------------------------------------------------------------------- */
+      const FTMS_SERVICE_UUID = 0x1826;
+      const ROWER_DATA_CHAR_UUID = 0x2AD1;
+
+      const HR_SERVICE_UUID = 0x180D;
+      const HR_MEASUREMENT_CHAR_UUID = 0x2A37;
+
+      const ANT_USB_VENDORS = [
+        { vendorId: 0x0FCF, productId: 0x1008 },
+        { vendorId: 0x0FCF, productId: 0x1009 },
+        { vendorId: 0x0FCF, productId: 0x1004 },
+      ];
+      const ANT_NETWORK_KEY = [0xB9, 0xA5, 0x21, 0xFB, 0xBD, 0x72, 0xC3, 0x45];
+      const ANT_HR_DEVICE_TYPE = 120;
+      const ANT_RF_CHANNEL_FREQ = 57; // 2457 MHz
+
+      const STORAGE_KEY = 'ergdata_pro_workouts_v1';
+      const HR_SETTINGS_KEY = 'ergdata_pro_hr_settings_v1';
+      const LAYOUT_PREF_KEY = 'ergdata_pro_layout_pref_v1';
+
+      const state = {
+        mode: 'disconnected', // 'disconnected' | 'ble' | 'demo'
+        layoutPreference: 'auto', // 'auto' | 'simple' | 'full'
+        effectiveLayout: 'full', // 'simple' | 'full'
+        bleDevice: null,
+        bleCharacteristic: null,
+
+        hrmMode: 'disconnected', // 'disconnected' | 'ble_hr' | 'ant_hr' | 'sim_hr'
+        hrmDeviceName: '',
+        hrBleDevice: null,
+        hrBleCharacteristic: null,
+        antUsbDevice: null,
+        antEndpointIn: null,
+        antEndpointOut: null,
+        antRxBuffer: [],
+        antReading: false,
+
+        heartRate: 0,
+        avgHeartRate: 0,
+        peakHeartRate: 0,
+        lastRrIntervalMs: null,
+        maxHr: 190,
+        hrZoneAlertsEnabled: true,
+        currentHrZone: 0,
+        lastAnnouncedHrZone: 0,
+        demoCoupleHr: true,
+        _simHrFloat: 74,
+
+        isRunning: false,
+        isCompleted: false,
+        voiceEnabled: true,
+
+        currentPaceSec: 0,
+        avgPaceSec: 0,
+        bestSplitPaceSec: Infinity,
+        spm: 0,
+        avgSpm: 0,
+        strokeCount: 0,
+        distance: 0,
+        elapsedTime: 0,
+        watts: 0,
+        avgWatts: 0,
+        peakWatts: 0,
+        calories: 0,
+
+        _wattsSum: 0,
+        _wattsSamples: 0,
+        _spmSum: 0,
+        _spmSamples: 0,
+        _hrSum: 0,
+        _hrSamples: 0,
+        _phaseHrSum: 0,
+        _phaseHrSamples: 0,
+        _phasePeakHr: 0,
+
+        workout: {
+          mode: 'just_row',
+          title: 'Just Row — Free Session',
+          targetDistance: 0,
+          targetTime: 0,
+          rounds: 1,
+          workType: 'distance',
+          workValue: 1000,
+          restType: 'time',
+          restValue: 120,
+        },
+        intervalState: {
+          currentRound: 1,
+          phase: 'WORK',
+          phaseElapsedTime: 0,
+          phaseStartDist: 0,
+          lastAutoSplitDist: 0,
+          announcedHalfway: false,
+          announcedCountdown: new Set(),
+        },
+
+        splits: [],
+        chartBuffer: [],
+        chartOverlay: 'watts',
+        showHrTrace: true,
+
+        sim: {
+          targetSpm: 24,
+          targetWatts: 210,
+          strokeTimer: 0,
+          phaseLabel: 'READY',
+          forceRatio: 0,
+        },
+      };
+
+      /* -------------------------------------------------------------------
+       * 2. DOM LOOKUP HELPER
+       * ------------------------------------------------------------------- */
+      const $ = (id) => document.getElementById(id);
+
+      const dom = {
+        toastContainer: $('toast-container'),
+        connBadge: $('connection-badge'),
+        connLabel: $('connection-label'),
+        hrmConnBadge: $('hrm-connection-badge'),
+        hrmConnLabel: $('hrm-connection-label'),
+        deviceSubtitle: $('device-subtitle'),
+        btnConnectBle: $('btn-connect-ble'),
+        btnConnectBleText: $('btn-connect-ble-text'),
+
+        btnConnectHrm: $('btn-connect-hrm'),
+        btnConnectHrmText: $('btn-connect-hrm-text'),
+        hrmDropdownMenu: $('hrm-dropdown-menu'),
+        btnHrmBle: $('btn-hrm-ble'),
+        btnHrmAnt: $('btn-hrm-ant'),
+        btnHrmSim: $('btn-hrm-sim'),
+        hrmDisconnectWrapper: $('hrm-disconnect-wrapper'),
+        btnHrmDisconnect: $('btn-hrm-disconnect'),
+
+        btnDemoMode: $('btn-demo-mode'),
+        demoIndicator: $('demo-indicator'),
+        demoControlsBar: $('demo-controls-bar'),
+        simSpmSlider: $('sim-spm-slider'),
+        simSpmVal: $('sim-spm-val'),
+        simPowerSlider: $('sim-power-slider'),
+        simPowerVal: $('sim-power-val'),
+        btnSimHrToggle: $('btn-sim-hr-toggle'),
+        simHrDot: $('sim-hr-dot'),
+        simHrLabel: $('sim-hr-label'),
+
+        btnToggleVoice: $('btn-toggle-voice'),
+        iconVoiceOn: $('icon-voice-on'),
+        iconVoiceOff: $('icon-voice-off'),
+
+        intervalPhaseBadge: $('interval-phase-badge'),
+        workoutTitleDisplay: $('workout-title-display'),
+        intervalRoundBadge: $('interval-round-badge'),
+        workoutTargetSubtext: $('workout-target-subtext'),
+        strokePhaseLabel: $('stroke-phase-label'),
+        strokeForceBar: $('stroke-force-bar'),
+        remainingBox: $('remaining-box'),
+        remainingLabel: $('remaining-label'),
+        remainingValue: $('remaining-value'),
+
+        paceZonePill: $('pace-zone-pill'),
+        metricCurrentPace: $('metric-current-pace'),
+        metricAvgPaceSub: $('metric-avg-pace-sub'),
+        metricBestPace: $('metric-best-pace'),
+        metricProjected: $('metric-projected'),
+        metricSpm: $('metric-spm'),
+        metricAvgSpm: $('metric-avg-spm'),
+        metricStrokeCount: $('metric-stroke-count'),
+        metricDistance: $('metric-distance'),
+        metricSplitDist: $('metric-split-dist'),
+        metricCalories: $('metric-calories'),
+        metricTime: $('metric-time'),
+        metricIntervalTime: $('metric-interval-time'),
+        metricCalHr: $('metric-cal-hr'),
+        metricWatts: $('metric-watts'),
+        metricAvgWatts: $('metric-avg-watts'),
+        metricPeakWatts: $('metric-peak-watts'),
+        metricAvgPaceCard: $('metric-avg-pace-card'),
+        metricEst2k: $('metric-est-2k'),
+        metricHrmProto: $('metric-hrm-proto'),
+
+        cardHeartRate: $('card-heart-rate'),
+        hrPulseDot: $('hr-pulse-dot'),
+        hrZonePill: $('hr-zone-pill'),
+        metricHrBpm: $('metric-hr-bpm'),
+        btnEditMaxHr: $('btn-edit-max-hr'),
+        displayMaxHr: $('display-max-hr'),
+        hrZoneBar: $('hr-zone-bar'),
+        metricAvgHr: $('metric-avg-hr'),
+        metricPeakHr: $('metric-peak-hr'),
+
+        canvas: $('telemetry-canvas'),
+        legendSecondary: $('legend-secondary'),
+        legendHr: $('legend-hr'),
+        btnToggleHrTrace: $('btn-toggle-hr-trace'),
+
+        liveSplitsSection: $('live-splits-section'),
+        liveSplitsCount: $('live-splits-count'),
+        liveSplitsTbody: $('live-splits-tbody'),
+
+        btnStartPause: $('btn-start-pause'),
+        btnStartPauseLabel: $('btn-start-pause-label'),
+        btnHeaderStartPause: $('btn-header-start-pause'),
+        btnHeaderStartLabel: $('btn-header-start-label'),
+        btnHeaderSave: $('btn-header-save'),
+        btnHeaderReset: $('btn-header-reset'),
+        simpleDistanceProgress: $('simple-distance-progress'),
+        iconPlay: $('icon-play'),
+        iconPause: $('icon-pause'),
+        btnLapSplit: $('btn-lap-split'),
+        btnFinishSave: $('btn-finish-save'),
+        btnReset: $('btn-reset'),
+
+        modalWorkout: $('modal-workout'),
+        btnOpenWorkout: $('btn-open-workout'),
+        btnCloseWorkout: $('btn-close-workout'),
+        btnCancelWorkout: $('btn-cancel-workout'),
+        btnApplyWorkout: $('btn-apply-workout'),
+
+        modalHistory: $('modal-history'),
+        btnOpenHistory: $('btn-open-history'),
+        btnCloseHistory: $('btn-close-history'),
+        btnExportCsv: $('btn-export-csv'),
+        historyListContainer: $('history-list-container'),
+        historyCountBadge: $('history-count-badge'),
+
+        modalHrSettings: $('modal-hr-settings'),
+        btnCloseHrSettings: $('btn-close-hr-settings'),
+        inputMaxHr: $('input-max-hr'),
+        checkboxHrVoiceAlerts: $('checkbox-hr-voice-alerts'),
+        btnSaveHrSettings: $('btn-save-hr-settings'),
+      };
+
+      /* -------------------------------------------------------------------
+       * 3. FORMATTING & ERGONOMIC MATH HELPERS
+       * ------------------------------------------------------------------- */
+      function formatPace(secondsPer500) {
+        if (!secondsPer500 || !isFinite(secondsPer500) || secondsPer500 <= 0 || secondsPer500 > 599.9) {
+          return '0:00.0';
+        }
+        const mins = Math.floor(secondsPer500 / 60);
+        const secs = secondsPer500 % 60;
+        const wholeSecs = Math.floor(secs);
+        const tenths = Math.floor((secs - wholeSecs) * 10);
+        return `${mins}:${String(wholeSecs).padStart(2, '0')}.${tenths}`;
+      }
+
+      function formatTime(totalSeconds, includeTenths = true) {
+        if (!totalSeconds || totalSeconds < 0) return includeTenths ? '00:00.0' : '00:00';
+        const hrs = Math.floor(totalSeconds / 3600);
+        const mins = Math.floor((totalSeconds % 3600) / 60);
+        const secs = totalSeconds % 60;
+        const wholeSecs = Math.floor(secs);
+        const tenths = Math.floor((secs - wholeSecs) * 10);
+
+        if (hrs > 0) {
+          return `${hrs}:${String(mins).padStart(2, '0')}:${String(wholeSecs).padStart(2, '0')}`;
+        }
+        if (includeTenths) {
+          return `${String(mins).padStart(2, '0')}:${String(wholeSecs).padStart(2, '0')}.${tenths}`;
+        }
+        return `${String(mins).padStart(2, '0')}:${String(wholeSecs).padStart(2, '0')}`;
+      }
+
+      function wattsFromPace(paceSecPer500) {
+        if (!paceSecPer500 || paceSecPer500 <= 0) return 0;
+        const pacePerMeter = paceSecPer500 / 500;
+        return Math.round(2.80 / Math.pow(pacePerMeter, 3));
+      }
+
+      function paceFromWatts(watts) {
+        if (!watts || watts <= 0) return 0;
+        return 500 * Math.cbrt(2.80 / watts);
+      }
+
+      function showToast(message, type = 'info') {
+        if (!dom.toastContainer) return;
+        const toast = document.createElement('div');
+        toast.className = `toast-msg ${type}`;
+        toast.textContent = message;
+        dom.toastContainer.appendChild(toast);
+
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(-8px)';
+          setTimeout(() => toast.remove(), 260);
+        }, 3600);
+      }
+
+      /* -------------------------------------------------------------------
+       * 4. WEB SPEECH AUDIO CUES
+       * ------------------------------------------------------------------- */
+      function speakCue(text, priority = false) {
+        if (!state.voiceEnabled || !('speechSynthesis' in window)) return;
+        try {
+          if (priority) window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.rate = 1.06;
+          utterance.volume = 0.95;
+          window.speechSynthesis.speak(utterance);
+        } catch (err) {
+          console.warn('Speech cue skipped:', err);
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 5. WEB BLUETOOTH FTMS ROWER (0x1826 / 0x2AD1)
+       * ------------------------------------------------------------------- */
+      function parseFTMSRowerData(dataView) {
+        if (!dataView || dataView.byteLength < 2) return;
+        let offset = 0;
+        const flags = dataView.getUint16(offset, true);
+        offset += 2;
+
+        const moreData = (flags & 0x0001) !== 0;
+        if (!moreData && offset + 3 <= dataView.byteLength) {
+          const rawStrokeRate = dataView.getUint8(offset);
+          offset += 1;
+          const strokeCount = dataView.getUint16(offset, true);
+          offset += 2;
+          state.spm = Math.round(rawStrokeRate * 0.5);
+          state.strokeCount = strokeCount;
+        }
+
+        if ((flags & 0x0002) !== 0 && offset + 1 <= dataView.byteLength) {
+          state.avgSpm = Math.round(dataView.getUint8(offset) * 0.5);
+          offset += 1;
+        }
+
+        if ((flags & 0x0004) !== 0 && offset + 3 <= dataView.byteLength) {
+          state.distance =
+            dataView.getUint8(offset) |
+            (dataView.getUint8(offset + 1) << 8) |
+            (dataView.getUint8(offset + 2) << 16);
+          offset += 3;
+        }
+
+        if ((flags & 0x0008) !== 0 && offset + 2 <= dataView.byteLength) {
+          const instPace = dataView.getUint16(offset, true);
+          offset += 2;
+          if (instPace > 0 && instPace < 65535) state.currentPaceSec = instPace;
+        }
+
+        if ((flags & 0x0010) !== 0 && offset + 2 <= dataView.byteLength) {
+          const avgPace = dataView.getUint16(offset, true);
+          offset += 2;
+          if (avgPace > 0 && avgPace < 65535) state.avgPaceSec = avgPace;
+        }
+
+        if ((flags & 0x0020) !== 0 && offset + 2 <= dataView.byteLength) {
+          const instPower = dataView.getInt16(offset, true);
+          offset += 2;
+          state.watts = Math.max(0, instPower);
+        }
+
+        if ((flags & 0x0040) !== 0 && offset + 2 <= dataView.byteLength) {
+          const avgPower = dataView.getInt16(offset, true);
+          offset += 2;
+          if (avgPower > 0) state.avgWatts = avgPower;
+        }
+
+        if ((flags & 0x0080) !== 0 && offset + 2 <= dataView.byteLength) offset += 2;
+
+        if ((flags & 0x0100) !== 0 && offset + 5 <= dataView.byteLength) {
+          const totalEnergy = dataView.getUint16(offset, true);
+          offset += 5;
+          if (totalEnergy < 65535) state.calories = totalEnergy;
+        }
+
+        if ((flags & 0x0200) !== 0 && offset + 1 <= dataView.byteLength) offset += 1;
+        if ((flags & 0x0400) !== 0 && offset + 1 <= dataView.byteLength) offset += 1;
+
+        if ((flags & 0x0800) !== 0 && offset + 2 <= dataView.byteLength) {
+          const bleElapsed = dataView.getUint16(offset, true);
+          offset += 2;
+          if (bleElapsed > 0) state.elapsedTime = bleElapsed;
+        }
+
+        if (state.watts === 0 && state.currentPaceSec > 0) {
+          state.watts = wattsFromPace(state.currentPaceSec);
+        } else if (state.currentPaceSec === 0 && state.watts > 0) {
+          state.currentPaceSec = paceFromWatts(state.watts);
+        }
+
+        if (!state.isRunning && (state.spm > 0 || state.watts > 0)) {
+          startSession(true);
+        }
+
+        recordTelemetrySample();
+      }
+
+      async function connectBluetoothRower() {
+        if (!navigator.bluetooth) {
+          showToast('Web Bluetooth is unavailable in this browser. Use Chrome/Edge or Demo Sim.', 'error');
+          return;
+        }
+
+        try {
+          if (state.mode === 'demo') stopDemoMode();
+          showToast('Scanning for FTMS Rower (0x1826)...', 'info');
+
+          const device = await navigator.bluetooth.requestDevice({
+            filters: [{ services: [FTMS_SERVICE_UUID] }],
+            optionalServices: [FTMS_SERVICE_UUID],
+          });
+
+          device.addEventListener('gattserverdisconnected', () => {
+            state.mode = 'disconnected';
+            state.bleDevice = null;
+            state.bleCharacteristic = null;
+            updateConnectionUI('disconnected');
+            showToast('Rower Bluetooth connection lost.', 'warn');
+          });
+
+          const server = await device.gatt.connect();
+          const service = await server.getPrimaryService(FTMS_SERVICE_UUID);
+          const characteristic = await service.getCharacteristic(ROWER_DATA_CHAR_UUID);
+
+          await characteristic.startNotifications();
+          characteristic.addEventListener('characteristicvaluechanged', (event) => {
+            parseFTMSRowerData(event.target.value);
+          });
+
+          state.bleDevice = device;
+          state.bleCharacteristic = characteristic;
+          state.mode = 'ble';
+
+          updateConnectionUI('ble', device.name || 'FTMS Rower');
+          showToast(`Connected to ${device.name || 'FTMS Rower'}!`, 'success');
+          speakCue('Rower connected');
+        } catch (err) {
+          if (err && err.name === 'NotFoundError') {
+            showToast('Bluetooth pairing cancelled.', 'warn');
+          } else {
+            showToast(`Bluetooth error: ${err.message || 'Unable to connect'}`, 'error');
+          }
+        }
+      }
+
+      function updateConnectionUI(mode, deviceName = '') {
+        const isSimple = state.effectiveLayout === 'simple';
+        if (mode === 'ble') {
+          dom.connBadge.className = 'status-pill connected-ble';
+          dom.connLabel.textContent = 'BLE Rower';
+          dom.deviceSubtitle.textContent = `${deviceName} • FTMS 0x2AD1 Stream`;
+          dom.btnConnectBleText.textContent = isSimple ? 'Linked' : 'Rower Linked';
+        } else if (mode === 'demo') {
+          dom.connBadge.className = 'status-pill connected-demo';
+          dom.connLabel.textContent = 'Demo Sim';
+          dom.deviceSubtitle.textContent = 'Physics Stroke Simulator • Drive & Recovery Cycle';
+          dom.btnConnectBleText.textContent = isSimple ? 'Rower' : 'Connect Rower';
+        } else {
+          dom.connBadge.className = 'status-pill';
+          dom.connLabel.textContent = 'Rower Off';
+          dom.deviceSubtitle.textContent = 'FTMS 0x1826 / Rower Data 0x2AD1 • BLE & ANT+ HRM Ready';
+          dom.btnConnectBleText.textContent = isSimple ? 'Rower' : 'Connect Rower';
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 6. HEART RATE MONITOR (BLE 0x180D, ANT+ WebUSB, SIMULATED STRAP)
+       * ------------------------------------------------------------------- */
+      function parseBLEHeartRateData(dataView) {
+        if (!dataView || dataView.byteLength < 2) return;
+        let offset = 0;
+        const flags = dataView.getUint8(offset);
+        offset += 1;
+
+        const is16Bit = (flags & 0x01) !== 0;
+        let bpm = 0;
+
+        if (is16Bit && offset + 2 <= dataView.byteLength) {
+          bpm = dataView.getUint16(offset, true);
+          offset += 2;
+        } else if (!is16Bit && offset + 1 <= dataView.byteLength) {
+          bpm = dataView.getUint8(offset);
+          offset += 1;
+        }
+
+        if ((flags & 0x08) !== 0 && offset + 2 <= dataView.byteLength) offset += 2;
+
+        if ((flags & 0x10) !== 0 && offset + 2 <= dataView.byteLength) {
+          const rrRaw = dataView.getUint16(offset, true);
+          state.lastRrIntervalMs = Math.round((rrRaw / 1024) * 1000);
+        }
+
+        if (bpm > 25 && bpm < 250) {
+          ingestHeartRateBpm(bpm);
+        }
+      }
+
+      async function connectBleHrm() {
+        closeHrmDropdown();
+        if (!navigator.bluetooth) {
+          showToast('Web Bluetooth is not supported in this browser.', 'error');
+          return;
+        }
+
+        try {
+          disconnectHrm(true);
+          showToast('Scanning for Bluetooth Heart Rate Monitor (0x180D)...', 'info');
+
+          const device = await navigator.bluetooth.requestDevice({
+            filters: [{ services: ['heart_rate'] }],
+            optionalServices: [HR_SERVICE_UUID],
+          });
+
+          device.addEventListener('gattserverdisconnected', () => {
+            if (state.hrmMode === 'ble_hr') {
+              disconnectHrm(true);
+              showToast('Bluetooth Heart Rate Monitor disconnected.', 'warn');
+            }
+          });
+
+          const server = await device.gatt.connect();
+          const service = await server.getPrimaryService(HR_SERVICE_UUID);
+          const characteristic = await service.getCharacteristic(HR_MEASUREMENT_CHAR_UUID);
+
+          await characteristic.startNotifications();
+          characteristic.addEventListener('characteristicvaluechanged', (event) => {
+            parseBLEHeartRateData(event.target.value);
+          });
+
+          state.hrBleDevice = device;
+          state.hrBleCharacteristic = characteristic;
+          state.hrmMode = 'ble_hr';
+          state.hrmDeviceName = device.name || 'BLE Heart Rate Strap';
+
+          updateHrmConnectionUI();
+          showToast(`Connected to ${state.hrmDeviceName} (BLE 0x180D)!`, 'success');
+          speakCue('Bluetooth heart rate monitor connected');
+        } catch (err) {
+          if (err && err.name === 'NotFoundError') {
+            showToast('Bluetooth HRM pairing cancelled.', 'warn');
+          } else {
+            showToast(`BLE HRM Error: ${err.message || 'Unable to connect'}`, 'error');
+          }
+        }
+      }
+
+      function buildAntMessage(msgId, payloadBytes) {
+        const packet = [0xA4, payloadBytes.length, msgId, ...payloadBytes];
+        let checksum = 0;
+        for (let i = 0; i < packet.length; i++) checksum ^= packet[i];
+        packet.push(checksum);
+        return new Uint8Array(packet);
+      }
+
+      async function sendAntPacket(msgId, payloadBytes) {
+        if (!state.antUsbDevice || state.antEndpointOut === null) return;
+        await state.antUsbDevice.transferOut(state.antEndpointOut, buildAntMessage(msgId, payloadBytes));
+      }
+
+      function processAntRxBytes(bytes) {
+        for (let i = 0; i < bytes.length; i++) state.antRxBuffer.push(bytes[i]);
+
+        while (state.antRxBuffer.length >= 4) {
+          if (state.antRxBuffer[0] !== 0xA4) {
+            state.antRxBuffer.shift();
+            continue;
+          }
+          const len = state.antRxBuffer[1];
+          const totalFrameLen = len + 4;
+          if (state.antRxBuffer.length < totalFrameLen) break;
+
+          const frame = state.antRxBuffer.splice(0, totalFrameLen);
+          let cs = 0;
+          for (let j = 0; j < frame.length - 1; j++) cs ^= frame[j];
+          if (cs !== frame[frame.length - 1]) continue;
+
+          if (frame[2] === 0x4E && len >= 9) {
+            const computedBpm = frame[10];
+            if (computedBpm > 25 && computedBpm < 250) {
+              ingestHeartRateBpm(computedBpm);
+            }
+          }
+        }
+      }
+
+      async function startAntUsbReadLoop() {
+        state.antReading = true;
+        while (state.antReading && state.antUsbDevice && state.antUsbDevice.opened) {
+          try {
+            const result = await state.antUsbDevice.transferIn(state.antEndpointIn, 64);
+            if (result && result.data && result.data.byteLength > 0) {
+              processAntRxBytes(new Uint8Array(result.data.buffer));
+            }
+          } catch (err) {
+            if (state.antReading) {
+              disconnectHrm(true);
+              showToast('ANT+ USB Stick disconnected.', 'warn');
+            }
+            break;
+          }
+        }
+      }
+
+      async function connectAntPlusHrm() {
+        closeHrmDropdown();
+        if (!navigator.usb) {
+          showToast('WebUSB is not supported in this browser. Use Chrome/Edge or BLE HRM.', 'error');
+          return;
+        }
+
+        try {
+          disconnectHrm(true);
+          showToast('Select your Garmin/Dynastream ANT+ USB Stick...', 'info');
+
+          const usbDevice = await navigator.usb.requestDevice({ filters: ANT_USB_VENDORS });
+          await usbDevice.open();
+          if (usbDevice.configuration === null) await usbDevice.selectConfiguration(1);
+
+          const iface = usbDevice.configuration.interfaces[0];
+          await usbDevice.claimInterface(iface.interfaceNumber);
+
+          const alt = iface.alternate;
+          const epIn = alt.endpoints.find((e) => e.direction === 'in');
+          const epOut = alt.endpoints.find((e) => e.direction === 'out');
+
+          if (!epIn || !epOut) throw new Error('Bulk IN/OUT endpoints not found on ANT+ stick.');
+
+          state.antUsbDevice = usbDevice;
+          state.antEndpointIn = epIn.endpointNumber;
+          state.antEndpointOut = epOut.endpointNumber;
+          state.antRxBuffer = [];
+          state.hrmMode = 'ant_hr';
+          state.hrmDeviceName = usbDevice.productName || 'ANT+ USB Stick (2457 MHz)';
+
+          startAntUsbReadLoop();
+
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          await sendAntPacket(0x4A, [0x00]);
+          await sleep(120);
+          await sendAntPacket(0x46, [0x00, ...ANT_NETWORK_KEY]);
+          await sleep(40);
+          await sendAntPacket(0x42, [0x00, 0x00, 0x00]);
+          await sleep(40);
+          await sendAntPacket(0x51, [0x00, 0x00, 0x00, ANT_HR_DEVICE_TYPE, 0x00]);
+          await sleep(40);
+          await sendAntPacket(0x45, [0x00, ANT_RF_CHANNEL_FREQ]);
+          await sleep(40);
+          await sendAntPacket(0x43, [0x00, 0x86, 0x1F]);
+          await sleep(40);
+          await sendAntPacket(0x44, [0x00, 0x0C]);
+          await sleep(40);
+          await sendAntPacket(0x4B, [0x00]);
+
+          updateHrmConnectionUI();
+          showToast('ANT+ Radio active (2457 MHz, Profile 120). Searching for HR strap...', 'success');
+          speakCue('ANT plus heart rate receiver active');
+        } catch (err) {
+          if (err && err.name === 'NotFoundError') {
+            showToast('ANT+ USB device selection cancelled.', 'warn');
+          } else {
+            showToast(`ANT+ Error: ${err.message || 'Check USB drivers'}`, 'error');
+            disconnectHrm(true);
+          }
+        }
+      }
+
+      function enableSimulatedHrm(silent = false) {
+        closeHrmDropdown();
+        disconnectHrm(true);
+        state.hrmMode = 'sim_hr';
+        state.hrmDeviceName = 'Simulated HR Strap';
+        state._simHrFloat = state.isRunning && state.watts > 0 ? 118 : 72;
+        ingestHeartRateBpm(Math.round(state._simHrFloat));
+        updateHrmConnectionUI();
+        if (!silent) showToast('Simulated HR Strap connected (coupled to rowing effort).', 'info');
+      }
+
+      function disconnectHrm(silent = false) {
+        state.antReading = false;
+        if (state.hrBleDevice && state.hrBleDevice.gatt && state.hrBleDevice.gatt.connected) {
+          try { state.hrBleDevice.gatt.disconnect(); } catch (e) {}
+        }
+        if (state.antUsbDevice && state.antUsbDevice.opened) {
+          try { state.antUsbDevice.close(); } catch (e) {}
+        }
+
+        state.hrBleDevice = null;
+        state.hrBleCharacteristic = null;
+        state.antUsbDevice = null;
+        state.antEndpointIn = null;
+        state.antEndpointOut = null;
+        state.hrmMode = 'disconnected';
+        state.hrmDeviceName = '';
+        state.heartRate = 0;
+        state.currentHrZone = 0;
+        updateHrmConnectionUI();
+
+        if (!silent) {
+          closeHrmDropdown();
+          showToast('Heart Rate Monitor disconnected.', 'info');
+        }
+      }
+
+      function closeHrmDropdown() {
+        if (dom.hrmDropdownMenu) dom.hrmDropdownMenu.classList.add('hidden');
+      }
+
+      function updateHrmConnectionUI() {
+        const isConnected = state.hrmMode !== 'disconnected';
+        const isSimple = state.effectiveLayout === 'simple';
+        dom.hrmDisconnectWrapper.classList.toggle('hidden', !isConnected);
+
+        if (state.hrmMode === 'ble_hr') {
+          dom.hrmConnBadge.className = 'status-pill connected-hrm-crimson';
+          dom.hrmConnLabel.textContent = 'BLE HRM';
+          dom.btnConnectHrmText.textContent = isSimple ? 'HRM' : 'BLE HRM';
+          dom.metricHrmProto.textContent = 'BLE 0x180D';
+        } else if (state.hrmMode === 'ant_hr') {
+          dom.hrmConnBadge.className = 'status-pill connected-hrm-amber';
+          dom.hrmConnLabel.textContent = 'ANT+ HRM';
+          dom.btnConnectHrmText.textContent = isSimple ? 'ANT+' : 'ANT+ HRM';
+          dom.metricHrmProto.textContent = 'ANT+ 2457MHz';
+        } else if (state.hrmMode === 'sim_hr') {
+          dom.hrmConnBadge.className = 'status-pill connected-hrm-crimson';
+          dom.hrmConnLabel.textContent = 'Sim HRM';
+          dom.btnConnectHrmText.textContent = isSimple ? 'HRM' : 'Sim HRM';
+          dom.metricHrmProto.textContent = 'SIM STRAP';
+        } else {
+          dom.hrmConnBadge.className = 'status-pill';
+          dom.hrmConnLabel.textContent = 'HRM Off';
+          dom.btnConnectHrmText.textContent = isSimple ? 'HRM' : 'Connect HRM';
+          dom.metricHrmProto.textContent = 'NONE';
+        }
+      }
+
+      function getHrZoneInfo(bpm) {
+        if (!bpm || bpm <= 0) {
+          return { zone: 0, label: 'No HR', pct: 0, pillClass: 'status-pill', barColor: '#64748B', cardGlow: '' };
+        }
+        const pct = Math.min(105, Math.round((bpm / state.maxHr) * 100));
+        if (pct < 60) {
+          return { zone: 1, label: `Z1 Recovery (${pct}%)`, pct, pillClass: 'status-pill', barColor: '#94A3B8', cardGlow: '' };
+        }
+        if (pct < 70) {
+          return { zone: 2, label: `Z2 Endurance (${pct}%)`, pct, pillClass: 'status-pill connected-demo', barColor: '#00E5FF', cardGlow: '' };
+        }
+        if (pct < 80) {
+          return { zone: 3, label: `Z3 Tempo (${pct}%)`, pct, pillClass: 'status-pill connected-ble', barColor: '#10B981', cardGlow: '' };
+        }
+        if (pct < 90) {
+          return { zone: 4, label: `Z4 Threshold (${pct}%)`, pct, pillClass: 'status-pill connected-hrm-amber', barColor: '#FF9F1C', cardGlow: 'card-glow-amber' };
+        }
+        return { zone: 5, label: `Z5 Anaerobic (${pct}%)`, pct, pillClass: 'status-pill connected-hrm-crimson', barColor: '#FF3B5C', cardGlow: 'card-glow-crimson' };
+      }
+
+      function ingestHeartRateBpm(bpm) {
+        state.heartRate = Math.round(bpm);
+
+        if (state.isRunning && state.heartRate > 0) {
+          state._hrSum += state.heartRate;
+          state._hrSamples += 1;
+          state.avgHeartRate = Math.round(state._hrSum / state._hrSamples);
+          if (state.heartRate > state.peakHeartRate) state.peakHeartRate = state.heartRate;
+
+          state._phaseHrSum += state.heartRate;
+          state._phaseHrSamples += 1;
+          if (state.heartRate > state._phasePeakHr) state._phasePeakHr = state.heartRate;
+        }
+
+        const zInfo = getHrZoneInfo(state.heartRate);
+        state.currentHrZone = zInfo.zone;
+
+        if (state.isRunning && state.hrZoneAlertsEnabled && zInfo.zone >= 4 && zInfo.zone > state.lastAnnouncedHrZone) {
+          state.lastAnnouncedHrZone = zInfo.zone;
+          const zoneName = zInfo.zone === 4 ? 'Zone 4 Threshold' : 'Zone 5 Maximum Effort';
+          speakCue(`Entering ${zoneName}, ${state.heartRate} beats per minute`);
+        } else if (zInfo.zone <= 3) {
+          state.lastAnnouncedHrZone = zInfo.zone;
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 7. PHYSICS-BASED ROWING DEMO SIMULATOR
+       * ------------------------------------------------------------------- */
+      function toggleDemoMode() {
+        if (state.mode === 'demo') {
+          stopDemoMode();
+        } else {
+          if (state.bleDevice && state.bleDevice.gatt && state.bleDevice.gatt.connected) {
+            state.bleDevice.gatt.disconnect();
+          }
+          state.mode = 'demo';
+          dom.demoControlsBar.classList.remove('hidden');
+          dom.demoIndicator.style.background = 'var(--accent-cyan)';
+          dom.demoIndicator.classList.add('animate-pulse-dot');
+          dom.btnDemoMode.classList.add('btn-demo-active');
+          updateConnectionUI('demo');
+
+          if (state.hrmMode === 'disconnected' && state.demoCoupleHr) {
+            enableSimulatedHrm(true);
+          }
+          if (!state.isRunning) {
+            startSession(false);
+          }
+          showToast('Demo Simulation Mode enabled. Adjust SPM or Effort anytime.', 'info');
+        }
+      }
+
+      function stopDemoMode() {
+        state.mode = 'disconnected';
+        dom.demoControlsBar.classList.add('hidden');
+        dom.demoIndicator.style.background = '#64748B';
+        dom.demoIndicator.classList.remove('animate-pulse-dot');
+        dom.btnDemoMode.classList.remove('btn-demo-active');
+        state.sim.phaseLabel = 'READY';
+        state.sim.forceRatio = 0;
+        if (state.hrmMode === 'sim_hr') disconnectHrm(true);
+        updateConnectionUI('disconnected');
+      }
+
+      function stepDemoPhysics(dt) {
+        if (state.mode === 'demo' && state.isRunning) {
+          const isRestPhase = state.workout.mode === 'intervals' && state.intervalState.phase === 'REST';
+          const effectiveSpm = isRestPhase ? 14 : state.sim.targetSpm;
+          const effectiveTargetWatts = isRestPhase ? 45 : state.sim.targetWatts;
+
+          const strokeDuration = 60 / Math.max(10, effectiveSpm);
+          state.sim.strokeTimer += dt;
+
+          if (state.sim.strokeTimer >= strokeDuration) {
+            state.sim.strokeTimer -= strokeDuration;
+            state.strokeCount += 1;
+
+            const variance = 1 + (Math.random() - 0.5) * 0.05;
+            const strokeAvgWatts = Math.round(effectiveTargetWatts * variance);
+            state.spm = Math.round(effectiveSpm + (Math.random() - 0.5) * 1.2);
+            state.watts = strokeAvgWatts;
+            state.currentPaceSec = paceFromWatts(strokeAvgWatts);
+          }
+
+          const cycleProgress = state.sim.strokeTimer / strokeDuration;
+          if (cycleProgress < 0.36) {
+            state.sim.phaseLabel = 'DRIVE';
+            state.sim.forceRatio = Math.sin((cycleProgress / 0.36) * Math.PI);
+          } else {
+            state.sim.phaseLabel = 'RECOVERY';
+            state.sim.forceRatio = Math.max(0, 1 - (cycleProgress - 0.36) / 0.64) * 0.18;
+          }
+
+          if (state.currentPaceSec > 0) {
+            state.distance += (500 / state.currentPaceSec) * dt;
+          }
+        }
+
+        if (state.hrmMode === 'sim_hr') {
+          const activeWatts = state.isRunning ? state.watts : 0;
+          const activeSpm = state.isRunning ? state.spm : 0;
+          const targetSteadyHr =
+            activeWatts > 0 ? Math.min(state.maxHr, 68 + activeWatts * 0.25 + activeSpm * 0.55) : 68;
+
+          const tau = targetSteadyHr > state._simHrFloat ? 14 : 22;
+          const alpha = 1 - Math.exp(-dt / tau);
+          state._simHrFloat += (targetSteadyHr - state._simHrFloat) * alpha;
+          ingestHeartRateBpm(Math.round(state._simHrFloat + (Math.random() - 0.5) * 0.6));
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 8. WORKOUT & INTERVAL ENGINE
+       * ------------------------------------------------------------------- */
+      function recordTelemetrySample() {
+        if (state.watts > 0) {
+          state._wattsSum += state.watts;
+          state._wattsSamples += 1;
+          state.avgWatts = Math.round(state._wattsSum / state._wattsSamples);
+          if (state.watts > state.peakWatts) state.peakWatts = state.watts;
+        }
+
+        if (state.spm > 0) {
+          state._spmSum += state.spm;
+          state._spmSamples += 1;
+          state.avgSpm = Math.round(state._spmSum / state._spmSamples);
+        }
+
+        if (state.distance > 1 && state.elapsedTime > 0) {
+          state.avgPaceSec = (state.elapsedTime / state.distance) * 500;
+        }
+
+        if (state.elapsedTime > 0) {
+          const calPerHour = state.avgWatts * 3.4416 + 300;
+          state.calories = Math.floor((calPerHour / 3600) * state.elapsedTime);
+        }
+      }
+
+      function recordSplitEntry(label, type, splitTime, splitDist, splitPace, splitWatts, splitSpm) {
+        if (splitPace > 0 && splitPace < state.bestSplitPaceSec && type === 'WORK') {
+          state.bestSplitPaceSec = splitPace;
+        }
+        const phaseAvgHr =
+          state._phaseHrSamples > 0 ? Math.round(state._phaseHrSum / state._phaseHrSamples) : state.heartRate || 0;
+        const phaseMaxHr = state._phasePeakHr > 0 ? state._phasePeakHr : state.heartRate || 0;
+
+        state.splits.push({
+          index: state.splits.length + 1,
+          label,
+          type,
+          time: splitTime,
+          distance: Math.round(splitDist),
+          pace: splitPace,
+          watts: Math.round(splitWatts),
+          spm: Math.round(splitSpm),
+          avgHr: phaseAvgHr,
+          maxHr: phaseMaxHr,
+        });
+
+        state._phaseHrSum = 0;
+        state._phaseHrSamples = 0;
+        state._phasePeakHr = 0;
+        renderLiveSplitsTable();
+      }
+
+      function triggerManualLapSplit() {
+        if (state.elapsedTime < 1 && state.distance < 1) {
+          showToast('Start rowing before recording a split.', 'warn');
+          return;
+        }
+        const splitDist = Math.max(0, state.distance - state.intervalState.phaseStartDist);
+        const splitTime = Math.max(0.1, state.elapsedTime - state.intervalState.phaseElapsedTime);
+        const splitPace = splitDist > 0 ? (splitTime / splitDist) * 500 : state.currentPaceSec;
+
+        recordSplitEntry(
+          `Lap ${state.splits.length + 1}`,
+          state.intervalState.phase,
+          splitTime,
+          splitDist,
+          splitPace,
+          state.watts || state.avgWatts,
+          state.spm || state.avgSpm
+        );
+
+        state.intervalState.phaseStartDist = state.distance;
+        state.intervalState.phaseElapsedTime = state.elapsedTime;
+        showToast(`Split recorded: ${Math.round(splitDist)}m @ ${formatPace(splitPace)}/500m`, 'success');
+      }
+
+      function evaluateWorkoutProgress(dt) {
+        if (!state.isRunning || state.isCompleted) return;
+
+        state.elapsedTime += dt;
+        recordTelemetrySample();
+
+        const w = state.workout;
+        const ist = state.intervalState;
+        const phaseDist = state.distance - ist.phaseStartDist;
+        const phaseTime = state.elapsedTime - ist.phaseElapsedTime;
+
+        if (w.mode === 'just_row') {
+          if (state.distance - ist.lastAutoSplitDist >= 500) {
+            const splitIndex = Math.floor(state.distance / 500);
+            recordSplitEntry(`${splitIndex * 500}m`, 'WORK', phaseTime, 500, phaseTime, state.avgWatts, state.avgSpm);
+            ist.lastAutoSplitDist += 500;
+            ist.phaseElapsedTime = state.elapsedTime;
+            ist.phaseStartDist = state.distance;
+          }
+          return;
+        }
+
+        if (w.mode === 'distance') {
+          const remaining = Math.max(0, w.targetDistance - state.distance);
+          if (!ist.announcedHalfway && state.distance >= w.targetDistance / 2 && w.targetDistance >= 500) {
+            ist.announcedHalfway = true;
+            speakCue('Halfway there');
+          }
+          if (!ist.announcedCountdown.has('100m') && remaining <= 100 && remaining > 50 && w.targetDistance >= 300) {
+            ist.announcedCountdown.add('100m');
+            speakCue('Final 100 meters');
+          }
+          if (remaining <= 0) {
+            recordSplitEntry(`${w.targetDistance}m`, 'WORK', state.elapsedTime, w.targetDistance, state.avgPaceSec, state.avgWatts, state.avgSpm);
+            completeWorkout();
+          }
+          return;
+        }
+
+        if (w.mode === 'time') {
+          const remaining = Math.max(0, w.targetTime - state.elapsedTime);
+          if (!ist.announcedHalfway && state.elapsedTime >= w.targetTime / 2 && w.targetTime >= 60) {
+            ist.announcedHalfway = true;
+            speakCue('Halfway mark');
+          }
+          if (!ist.announcedCountdown.has('10s') && remaining <= 10 && remaining > 9) {
+            ist.announcedCountdown.add('10s');
+            speakCue('Ten seconds remaining');
+          }
+          if (remaining <= 0) {
+            recordSplitEntry(formatTime(w.targetTime, false), 'WORK', w.targetTime, state.distance, state.avgPaceSec, state.avgWatts, state.avgSpm);
+            completeWorkout();
+          }
+          return;
+        }
+
+        if (w.mode === 'intervals') {
+          const isWork = ist.phase === 'WORK';
+          const targetType = isWork ? w.workType : w.restType;
+          const targetVal = isWork ? w.workValue : w.restValue;
+          const currentVal = targetType === 'distance' ? phaseDist : phaseTime;
+          const remaining = Math.max(0, targetVal - currentVal);
+
+          if (targetType === 'time' && remaining <= 5 && remaining > 4 && !ist.announcedCountdown.has(`${ist.currentRound}-${ist.phase}-5s`)) {
+            ist.announcedCountdown.add(`${ist.currentRound}-${ist.phase}-5s`);
+            speakCue('5 seconds');
+          } else if (targetType === 'distance' && isWork && remaining <= 100 && remaining > 85 && targetVal >= 300 && !ist.announcedCountdown.has(`${ist.currentRound}-100m`)) {
+            ist.announcedCountdown.add(`${ist.currentRound}-100m`);
+            speakCue('100 meters left');
+          }
+
+          if (remaining <= 0) {
+            const pace = phaseDist > 0 ? (phaseTime / phaseDist) * 500 : 0;
+            recordSplitEntry(`R${ist.currentRound} ${ist.phase}`, ist.phase, phaseTime, phaseDist, pace, state.watts || state.avgWatts, state.spm || state.avgSpm);
+
+            if (isWork) {
+              if (ist.currentRound >= w.rounds) {
+                completeWorkout();
+                return;
+              }
+              if (w.restValue > 0) {
+                ist.phase = 'REST';
+                ist.phaseElapsedTime = state.elapsedTime;
+                ist.phaseStartDist = state.distance;
+                const restDesc = w.restType === 'time' ? `${w.restValue} seconds` : `${w.restValue} meters`;
+                speakCue(`Rest period, ${restDesc}`, true);
+              } else {
+                ist.currentRound += 1;
+                ist.phaseElapsedTime = state.elapsedTime;
+                ist.phaseStartDist = state.distance;
+                speakCue(`Interval ${ist.currentRound}, go`, true);
+              }
+            } else {
+              ist.currentRound += 1;
+              ist.phase = 'WORK';
+              ist.phaseElapsedTime = state.elapsedTime;
+              ist.phaseStartDist = state.distance;
+              speakCue(`Work interval ${ist.currentRound} of ${w.rounds}, go`, true);
+            }
+          }
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 9. TRANSPORT CONTROLS
+       * ------------------------------------------------------------------- */
+      function startSession(silent = false) {
+        if (state.isCompleted) resetSession(true);
+        if (!state.isRunning) {
+          const isFirstStart = state.elapsedTime === 0 && state.distance === 0;
+          state.isRunning = true;
+          updateTransportUI();
+
+          if (!silent && isFirstStart) {
+            if (state.workout.mode === 'intervals') {
+              speakCue(`Starting ${state.workout.title}. Work interval 1, go`, true);
+            } else {
+              speakCue(`Starting ${state.workout.title}`, true);
+            }
+          }
+        }
+      }
+
+      function pauseSession() {
+        state.isRunning = false;
+        updateTransportUI();
+      }
+
+      function completeWorkout() {
+        state.isRunning = false;
+        state.isCompleted = true;
+        updateTransportUI();
+        speakCue('Workout complete. Great job!', true);
+        showToast('Workout completed! Automatically saved to logbook.', 'success');
+        saveWorkoutToStorage();
+      }
+
+      function finishAndSaveManual() {
+        if (state.elapsedTime < 2 && state.distance < 5) {
+          showToast('Row at least a few strokes before saving a workout.', 'warn');
+          return;
+        }
+        state.isRunning = false;
+        state.isCompleted = true;
+        updateTransportUI();
+        saveWorkoutToStorage();
+        speakCue('Workout saved', true);
+        showToast('Workout saved to history log!', 'success');
+      }
+
+      function resetSession(keepWorkoutConfig = true) {
+        state.isRunning = false;
+        state.isCompleted = false;
+        state.currentPaceSec = 0;
+        state.avgPaceSec = 0;
+        state.bestSplitPaceSec = Infinity;
+        state.spm = 0;
+        state.avgSpm = 0;
+        state.strokeCount = 0;
+        state.distance = 0;
+        state.elapsedTime = 0;
+        state.watts = 0;
+        state.avgWatts = 0;
+        state.peakWatts = 0;
+        state.calories = 0;
+        state.avgHeartRate = 0;
+        state.peakHeartRate = 0;
+        state.lastAnnouncedHrZone = 0;
+
+        state._wattsSum = 0;
+        state._wattsSamples = 0;
+        state._spmSum = 0;
+        state._spmSamples = 0;
+        state._hrSum = 0;
+        state._hrSamples = 0;
+        state._phaseHrSum = 0;
+        state._phaseHrSamples = 0;
+        state._phasePeakHr = 0;
+        state._simHrFloat = 72;
+
+        state.intervalState = {
+          currentRound: 1,
+          phase: 'WORK',
+          phaseElapsedTime: 0,
+          phaseStartDist: 0,
+          lastAutoSplitDist: 0,
+          announcedHalfway: false,
+          announcedCountdown: new Set(),
+        };
+
+        state.splits = [];
+        state.chartBuffer = [];
+        state.sim.strokeTimer = 0;
+        state.sim.phaseLabel = 'READY';
+        state.sim.forceRatio = 0;
+
+        if (!keepWorkoutConfig) {
+          state.workout.mode = 'just_row';
+          state.workout.title = 'Just Row — Free Session';
+        }
+
+        renderLiveSplitsTable();
+        updateTransportUI();
+        renderDashboardUI();
+      }
+
+      function updateTransportUI() {
+        if (state.isRunning) {
+          dom.btnStartPauseLabel.textContent = 'Pause';
+          dom.btnHeaderStartLabel.textContent = 'Pause';
+          dom.iconPlay.classList.add('hidden');
+          dom.iconPause.classList.remove('hidden');
+          dom.btnStartPause.className = 'transport-btn transport-pause';
+          dom.btnHeaderStartPause.className = 'btn btn-compact-pause';
+        } else {
+          const label = state.elapsedTime > 0 && !state.isCompleted ? 'Resume' : 'Start';
+          dom.btnStartPauseLabel.textContent = label;
+          dom.btnHeaderStartLabel.textContent = label;
+          dom.iconPlay.classList.remove('hidden');
+          dom.iconPause.classList.add('hidden');
+          dom.btnStartPause.className = 'transport-btn transport-start';
+          dom.btnHeaderStartPause.className = 'btn btn-compact-start';
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 10. HIGH-DPI ROLLING TELEMETRY CANVAS CHART
+       * ------------------------------------------------------------------- */
+      let lastChartPushTime = 0;
+
+      function pushChartPoint() {
+        if (!state.isRunning) return;
+        const now = state.elapsedTime;
+        if (now - lastChartPushTime < 0.5) return;
+        lastChartPushTime = now;
+
+        state.chartBuffer.push({
+          t: now,
+          pace: state.currentPaceSec > 0 && state.currentPaceSec < 360 ? state.currentPaceSec : null,
+          watts: state.watts,
+          spm: state.spm,
+          hr: state.heartRate > 0 ? state.heartRate : null,
+        });
+
+        if (state.chartBuffer.length > 180) state.chartBuffer.shift();
+      }
+
+      function renderTelemetryChart() {
+        const canvas = dom.canvas;
+        if (!canvas) return;
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+
+        const targetW = Math.floor(rect.width * dpr);
+        const targetH = Math.floor(rect.height * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        const padLeft = 48;
+        const padRight = 16;
+        const padTop = 14;
+        const padBottom = 20;
+        const plotW = w - padLeft - padRight;
+        const plotH = h - padTop - padBottom;
+
+        ctx.fillStyle = '#0A0C10';
+        ctx.fillRect(0, 0, w, h);
+
+        const validPaces = state.chartBuffer.map((p) => p.pace).filter((v) => v !== null);
+        let minPace = 90;
+        let maxPace = 165;
+
+        if (validPaces.length > 0) {
+          const dataMin = Math.min(...validPaces);
+          const dataMax = Math.max(...validPaces);
+          minPace = Math.max(60, Math.floor((dataMin - 8) / 5) * 5);
+          maxPace = Math.min(360, Math.ceil((dataMax + 8) / 5) * 5);
+          if (maxPace - minPace < 15) {
+            minPace = Math.max(60, minPace - 8);
+            maxPace = maxPace + 8;
+          }
+        }
+
+        const paceToY = (paceSec) => {
+          const ratio = (paceSec - minPace) / (maxPace - minPace);
+          return padTop + ratio * plotH;
+        };
+
+        ctx.strokeStyle = '#1A202C';
+        ctx.lineWidth = 1;
+        ctx.font = '600 10px ui-monospace, monospace';
+        ctx.fillStyle = '#64748B';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i <= 4; i++) {
+          const paceTick = minPace + ((maxPace - minPace) * i) / 4;
+          const y = padTop + (plotH * i) / 4;
+          ctx.beginPath();
+          ctx.moveTo(padLeft, y);
+          ctx.lineTo(w - padRight, y);
+          ctx.stroke();
+          ctx.fillText(formatPace(paceTick).slice(0, -2), padLeft - 6, y);
+        }
+
+        if (state.chartBuffer.length < 2) {
+          ctx.fillStyle = '#475569';
+          ctx.font = '600 12px -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Awaiting stroke telemetry — Press Start or enable Demo Sim', padLeft + plotW / 2, padTop + plotH / 2);
+          ctx.restore();
+          return;
+        }
+
+        const points = state.chartBuffer;
+        const stepX = plotW / 179;
+        const startX = padLeft + plotW - (points.length - 1) * stepX;
+
+        if (state.chartOverlay !== 'none') {
+          const isWatts = state.chartOverlay === 'watts';
+          const maxSecVal = isWatts ? Math.max(350, ...points.map((p) => p.watts * 1.15)) : 45;
+          const minSecVal = isWatts ? 0 : 12;
+
+          ctx.beginPath();
+          ctx.strokeStyle = isWatts ? 'rgba(255, 159, 28, 0.72)' : 'rgba(16, 185, 129, 0.78)';
+          ctx.lineWidth = 1.75;
+
+          points.forEach((pt, idx) => {
+            const val = isWatts ? pt.watts : pt.spm;
+            const norm = Math.min(1, Math.max(0, (val - minSecVal) / (maxSecVal - minSecVal)));
+            const x = startX + idx * stepX;
+            const y = padTop + plotH - norm * plotH;
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+        }
+
+        if (state.showHrTrace) {
+          const validHrs = points.map((p) => p.hr).filter((v) => v !== null);
+          if (validHrs.length >= 2) {
+            const minHrScale = 60;
+            const maxHrScale = Math.max(state.maxHr + 5, 200);
+            ctx.beginPath();
+            ctx.strokeStyle = '#FF3B5C';
+            ctx.lineWidth = 2.0;
+            let hrStarted = false;
+
+            points.forEach((pt, idx) => {
+              if (pt.hr === null) return;
+              const norm = Math.min(1, Math.max(0, (pt.hr - minHrScale) / (maxHrScale - minHrScale)));
+              const x = startX + idx * stepX;
+              const y = padTop + plotH - norm * plotH;
+              if (!hrStarted) {
+                ctx.moveTo(x, y);
+                hrStarted = true;
+              } else {
+                ctx.lineTo(x, y);
+              }
+            });
+            ctx.stroke();
+          }
+        }
+
+        if (state.avgPaceSec >= minPace && state.avgPaceSec <= maxPace) {
+          const avgY = paceToY(state.avgPaceSec);
+          ctx.save();
+          ctx.setLineDash([5, 5]);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(padLeft, avgY);
+          ctx.lineTo(w - padRight, avgY);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.beginPath();
+        let started = false;
+        let firstX = startX;
+        let lastX = startX;
+
+        points.forEach((pt, idx) => {
+          if (pt.pace === null) return;
+          const clampedPace = Math.min(maxPace, Math.max(minPace, pt.pace));
+          const x = startX + idx * stepX;
+          const y = paceToY(clampedPace);
+          if (!started) {
+            ctx.moveTo(x, y);
+            firstX = x;
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+          lastX = x;
+        });
+
+        if (started) {
+          ctx.strokeStyle = '#00E5FF';
+          ctx.lineWidth = 2.75;
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+
+          ctx.lineTo(lastX, padTop + plotH);
+          ctx.lineTo(firstX, padTop + plotH);
+          ctx.closePath();
+          const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
+          grad.addColorStop(0, 'rgba(0, 229, 255, 0.22)');
+          grad.addColorStop(1, 'rgba(0, 229, 255, 0.0)');
+          ctx.fillStyle = grad;
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      /* -------------------------------------------------------------------
+       * 11. LIVE UI RENDERING
+       * ------------------------------------------------------------------- */
+      function renderDashboardUI() {
+        dom.metricCurrentPace.textContent = formatPace(state.currentPaceSec);
+        dom.metricAvgPaceSub.textContent = formatPace(state.avgPaceSec);
+        dom.metricAvgPaceCard.textContent = formatPace(state.avgPaceSec);
+        dom.metricBestPace.textContent = isFinite(state.bestSplitPaceSec) ? formatPace(state.bestSplitPaceSec) : '--:--.-';
+
+        dom.metricEst2k.textContent = state.avgPaceSec > 0 ? formatTime(state.avgPaceSec * 4, false) : '--:--';
+
+        if (state.workout.mode === 'distance' && state.avgPaceSec > 0) {
+          dom.metricProjected.textContent = formatTime((state.workout.targetDistance / 500) * state.avgPaceSec, false);
+        } else if (state.workout.mode === 'time' && state.avgPaceSec > 0) {
+          dom.metricProjected.textContent = `${Math.round((state.workout.targetTime / state.avgPaceSec) * 500)}m`;
+        } else if (state.currentPaceSec > 0) {
+          dom.metricProjected.textContent = formatPace(state.currentPaceSec);
+        } else {
+          dom.metricProjected.textContent = '--:--';
+        }
+
+        if (!state.isRunning || state.watts <= 0) {
+          dom.paceZonePill.textContent = state.isCompleted ? 'Finished' : 'Idle';
+          dom.paceZonePill.className = 'status-pill';
+        } else if (state.watts >= 320) {
+          dom.paceZonePill.textContent = 'Anaerobic Sprint';
+          dom.paceZonePill.className = 'status-pill connected-hrm-crimson';
+        } else if (state.watts >= 220) {
+          dom.paceZonePill.textContent = 'Threshold / Race';
+          dom.paceZonePill.className = 'status-pill connected-hrm-amber';
+        } else {
+          dom.paceZonePill.textContent = 'Steady Aerobic';
+          dom.paceZonePill.className = 'status-pill connected-demo';
+        }
+
+        dom.metricSpm.textContent = state.spm;
+        dom.metricAvgSpm.textContent = state.avgSpm;
+        dom.metricStrokeCount.textContent = state.strokeCount;
+
+        dom.metricDistance.textContent = Math.floor(state.distance);
+        dom.metricSplitDist.textContent = `${Math.max(0, Math.floor(state.distance - state.intervalState.phaseStartDist))}m`;
+        dom.metricCalories.textContent = state.calories;
+
+        // Update Simple Mode target progress bar
+        if (dom.simpleDistanceProgress) {
+          let pct = 0;
+          if (state.workout.mode === 'distance' && state.workout.targetDistance > 0) {
+            pct = Math.min(100, (state.distance / state.workout.targetDistance) * 100);
+          } else if (state.workout.mode === 'time' && state.workout.targetTime > 0) {
+            pct = Math.min(100, (state.elapsedTime / state.workout.targetTime) * 100);
+          } else if (state.workout.mode === 'intervals') {
+            const isWork = state.intervalState.phase === 'WORK';
+            const tType = isWork ? state.workout.workType : state.workout.restType;
+            const tVal = isWork ? state.workout.workValue : state.workout.restValue;
+            const curVal = tType === 'distance'
+              ? state.distance - state.intervalState.phaseStartDist
+              : state.elapsedTime - state.intervalState.phaseElapsedTime;
+            pct = tVal > 0 ? Math.min(100, (curVal / tVal) * 100) : 0;
+          } else {
+            pct = ((state.distance % 500) / 500) * 100;
+          }
+          dom.simpleDistanceProgress.style.width = `${pct.toFixed(1)}%`;
+        }
+
+        dom.metricTime.textContent = formatTime(state.elapsedTime, true);
+        dom.metricIntervalTime.textContent = formatTime(Math.max(0, state.elapsedTime - state.intervalState.phaseElapsedTime), false);
+        dom.metricCalHr.textContent = state.watts > 0 ? Math.round(state.watts * 3.4416 + 300) : 0;
+
+        dom.metricWatts.textContent = state.watts;
+        dom.metricAvgWatts.textContent = `${state.avgWatts}W`;
+        dom.metricPeakWatts.textContent = `${state.peakWatts}W`;
+
+        dom.displayMaxHr.textContent = state.maxHr;
+        if (state.heartRate > 0) {
+          const zInfo = getHrZoneInfo(state.heartRate);
+          dom.metricHrBpm.textContent = state.heartRate;
+          dom.hrZonePill.textContent = zInfo.label;
+          dom.hrZonePill.className = zInfo.pillClass;
+          dom.hrZoneBar.style.width = `${Math.min(100, zInfo.pct)}%`;
+          dom.hrZoneBar.style.backgroundColor = zInfo.barColor;
+
+          const beatSec = Math.max(0.28, Math.min(1.5, 60 / state.heartRate));
+          dom.hrPulseDot.style.setProperty('--hr-beat-duration', `${beatSec.toFixed(2)}s`);
+          dom.hrPulseDot.style.background = 'var(--accent-crimson)';
+          dom.hrPulseDot.classList.add('hr-beat-active');
+          dom.cardHeartRate.className = `card hr-card-span ${zInfo.cardGlow}`;
+        } else {
+          dom.metricHrBpm.textContent = '--';
+          dom.hrZonePill.textContent = state.hrmMode === 'disconnected' ? 'No HR' : 'Searching...';
+          dom.hrZonePill.className = 'status-pill';
+          dom.hrZoneBar.style.width = '0%';
+          dom.hrPulseDot.style.background = '#64748B';
+          dom.hrPulseDot.classList.remove('hr-beat-active');
+          dom.cardHeartRate.className = 'card hr-card-span';
+        }
+
+        dom.metricAvgHr.textContent = state.avgHeartRate > 0 ? `${state.avgHeartRate}` : '--';
+        dom.metricPeakHr.textContent = state.peakHeartRate > 0 ? `${state.peakHeartRate}` : '--';
+
+        dom.strokePhaseLabel.textContent = state.sim.phaseLabel;
+        dom.strokeForceBar.style.width = `${Math.round(state.sim.forceRatio * 100)}%`;
+
+        const w = state.workout;
+        const ist = state.intervalState;
+        dom.workoutTitleDisplay.textContent = w.title;
+
+        if (w.mode === 'just_row') {
+          dom.intervalPhaseBadge.textContent = 'JUST ROW';
+          dom.intervalPhaseBadge.className = 'phase-badge';
+          dom.intervalRoundBadge.classList.add('hidden');
+          dom.remainingBox.classList.add('hidden');
+          dom.workoutTargetSubtext.textContent = 'Auto 500m splits • Open telemetry tracking';
+        } else if (w.mode === 'distance') {
+          dom.intervalPhaseBadge.textContent = 'SINGLE DISTANCE';
+          dom.intervalPhaseBadge.className = 'phase-badge';
+          dom.intervalRoundBadge.classList.add('hidden');
+          dom.remainingBox.classList.remove('hidden');
+          dom.remainingLabel.textContent = 'Meters Left';
+          dom.remainingValue.textContent = `${Math.max(0, Math.ceil(w.targetDistance - state.distance))}m`;
+          dom.workoutTargetSubtext.textContent = `Target: ${w.targetDistance}m benchmark`;
+        } else if (w.mode === 'time') {
+          dom.intervalPhaseBadge.textContent = 'SINGLE TIME';
+          dom.intervalPhaseBadge.className = 'phase-badge';
+          dom.intervalRoundBadge.classList.add('hidden');
+          dom.remainingBox.classList.remove('hidden');
+          dom.remainingLabel.textContent = 'Time Left';
+          dom.remainingValue.textContent = formatTime(Math.max(0, w.targetTime - state.elapsedTime), false);
+          dom.workoutTargetSubtext.textContent = `Target: ${formatTime(w.targetTime, false)} timed piece`;
+        } else if (w.mode === 'intervals') {
+          const isWork = ist.phase === 'WORK';
+          dom.intervalPhaseBadge.textContent = isWork ? 'WORK' : 'REST';
+          dom.intervalPhaseBadge.className = isWork ? 'phase-badge work' : 'phase-badge rest';
+          dom.intervalRoundBadge.classList.remove('hidden');
+          dom.intervalRoundBadge.textContent = `Round ${ist.currentRound} / ${w.rounds}`;
+          dom.remainingBox.classList.remove('hidden');
+
+          const targetType = isWork ? w.workType : w.restType;
+          const targetVal = isWork ? w.workValue : w.restValue;
+          if (targetType === 'distance') {
+            dom.remainingLabel.textContent = `${ist.phase} Left`;
+            dom.remainingValue.textContent = `${Math.max(0, Math.ceil(targetVal - (state.distance - ist.phaseStartDist)))}m`;
+          } else {
+            dom.remainingLabel.textContent = `${ist.phase} Left`;
+            dom.remainingValue.textContent = formatTime(Math.max(0, targetVal - (state.elapsedTime - ist.phaseElapsedTime)), false);
+          }
+
+          const workLabel = w.workType === 'distance' ? `${w.workValue}m` : formatTime(w.workValue, false);
+          const restLabel = w.restType === 'distance' ? `${w.restValue}m` : formatTime(w.restValue, false);
+          dom.workoutTargetSubtext.textContent = `${w.rounds} Rounds • Work: ${workLabel} / Rest: ${restLabel}`;
+        }
+      }
+
+      function renderLiveSplitsTable() {
+        if (state.splits.length === 0) {
+          dom.liveSplitsSection.classList.add('hidden');
+          return;
+        }
+        dom.liveSplitsSection.classList.remove('hidden');
+        dom.liveSplitsCount.textContent = `${state.splits.length} split${state.splits.length === 1 ? '' : 's'}`;
+
+        dom.liveSplitsTbody.innerHTML = state.splits
+          .slice()
+          .reverse()
+          .map((s) => {
+            const typeColor = s.type === 'REST' ? 'var(--accent-amber)' : 'var(--accent-cyan)';
+            const hrText = s.avgHr > 0 ? `${s.avgHr} / ${s.maxHr || s.avgHr}` : '--';
+            return `
+              <tr>
+                <td style="font-weight: 800; color: #fff;">${s.label}</td>
+                <td style="font-weight: 800; color: ${typeColor};">${s.type}</td>
+                <td>${formatTime(s.time, true)}</td>
+                <td>${s.distance}m</td>
+                <td style="font-weight: 800; color: var(--accent-cyan);">${formatPace(s.pace)}</td>
+                <td>${s.watts}W</td>
+                <td>${s.spm}</td>
+                <td style="font-weight: 800; color: var(--accent-crimson);">${hrText}</td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+
+      /* -------------------------------------------------------------------
+       * 12. LOCALSTORAGE LOGBOOK & CSV EXPORT
+       * ------------------------------------------------------------------- */
+      function loadHrSettings() {
+        try {
+          const raw = localStorage.getItem(HR_SETTINGS_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed.maxHr >= 110 && parsed.maxHr <= 230) state.maxHr = parsed.maxHr;
+          if (typeof parsed.hrZoneAlertsEnabled === 'boolean') state.hrZoneAlertsEnabled = parsed.hrZoneAlertsEnabled;
+        } catch (e) {}
+      }
+
+      function detectAutoLayout() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const isLandscapePhone = h <= 540 && w <= 960 && w > h;
+        const isCompactMobile = w < 640;
+        return isLandscapePhone || isCompactMobile ? 'simple' : 'full';
+      }
+
+      function applyLayoutPreference(pref, persist = true) {
+        state.layoutPreference = pref;
+        if (persist) {
+          try { localStorage.setItem(LAYOUT_PREF_KEY, pref); } catch (e) {}
+        }
+
+        const effective = pref === 'auto' ? detectAutoLayout() : pref;
+        state.effectiveLayout = effective;
+
+        document.body.classList.toggle('layout-simple', effective === 'simple');
+        document.body.classList.toggle('layout-full', effective === 'full');
+
+        document.querySelectorAll('.layout-mode-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-layout-choice') === pref);
+        });
+
+        updateConnectionUI(state.mode, state.bleDevice ? state.bleDevice.name || 'FTMS Rower' : '');
+        updateHrmConnectionUI();
+        if (effective === 'full') {
+          requestAnimationFrame(renderTelemetryChart);
+        }
+      }
+
+      function loadLayoutPreference() {
+        try {
+          const saved = localStorage.getItem(LAYOUT_PREF_KEY);
+          if (saved === 'auto' || saved === 'simple' || saved === 'full') {
+            applyLayoutPreference(saved, false);
+            return;
+          }
+        } catch (e) {}
+        applyLayoutPreference('auto', false);
+      }
+
+      function saveHrSettings(maxHr, alertsEnabled) {
+        state.maxHr = Math.min(230, Math.max(110, Number(maxHr) || 190));
+        state.hrZoneAlertsEnabled = Boolean(alertsEnabled);
+        localStorage.setItem(HR_SETTINGS_KEY, JSON.stringify({ maxHr: state.maxHr, hrZoneAlertsEnabled: state.hrZoneAlertsEnabled }));
+      }
+
+      function loadWorkoutHistory() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function saveWorkoutToStorage() {
+        const history = loadWorkoutHistory();
+        history.unshift({
+          id: Date.now().toString(),
+          date: new Date().toISOString(),
+          title: state.workout.title,
+          mode: state.workout.mode,
+          distance: Math.round(state.distance),
+          elapsedTime: Number(state.elapsedTime.toFixed(1)),
+          avgPaceSec: Number(state.avgPaceSec.toFixed(1)),
+          avgWatts: state.avgWatts,
+          avgSpm: state.avgSpm,
+          avgHeartRate: state.avgHeartRate || (state.heartRate > 0 ? state.heartRate : 0),
+          peakHeartRate: state.peakHeartRate || (state.heartRate > 0 ? state.heartRate : 0),
+          calories: state.calories,
+          splits: state.splits,
+        });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+        updateHistoryCountBadge();
+      }
+
+      function deleteHistoryEntry(id) {
+        const updated = loadWorkoutHistory().filter((item) => item.id !== id);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+        updateHistoryCountBadge();
+        renderHistoryModal();
+        showToast('Workout entry deleted.', 'info');
+      }
+
+      function updateHistoryCountBadge() {
+        dom.historyCountBadge.textContent = loadWorkoutHistory().length;
+      }
+
+      function renderHistoryModal() {
+        const history = loadWorkoutHistory();
+        if (history.length === 0) {
+          dom.historyListContainer.innerHTML = `
+            <div class="form-box" style="text-align: center; padding: 36px 16px;">
+              <div style="font-size: 0.9rem; font-weight: 800; color: #fff;">No workouts logged yet</div>
+              <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 4px;">Complete a session or click "Finish & Save" to record your ergometer telemetry.</div>
+            </div>
+          `;
+          return;
+        }
+
+        dom.historyListContainer.innerHTML = history
+          .map((item) => {
+            const dateStr = new Date(item.date).toLocaleString(undefined, {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+
+            const splitsHtml =
+              item.splits && item.splits.length > 0
+                ? `<div class="preset-grid" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); font-family: var(--font-mono); font-size: 0.72rem;">
+                    ${item.splits
+                      .map(
+                        (sp) => `
+                        <div style="background: var(--bg-surface); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; gap: 6px;">
+                          <span style="color: var(--text-muted);">${sp.label}</span>
+                          <span>
+                            <strong style="color: var(--accent-cyan);">${formatPace(sp.pace)}</strong>
+                            ${sp.avgHr > 0 ? `<strong style="color: var(--accent-crimson); margin-left: 6px;">${sp.avgHr}bpm</strong>` : ''}
+                          </span>
+                        </div>`
+                      )
+                      .join('')}
+                  </div>`
+                : '';
+
+            const avgHrDisplay = item.avgHeartRate > 0 ? `${item.avgHeartRate} BPM` : '--';
+            const maxHrDisplay = item.peakHeartRate > 0 ? `${item.peakHeartRate} BPM` : '--';
+
+            return `
+              <div class="history-item">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <div>
+                    <strong style="font-size: 0.9rem; color: #fff;">${item.title}</strong>
+                    <span style="font-family: var(--font-mono); font-size: 0.7rem; color: var(--text-muted); margin-left: 8px;">${dateStr}</span>
+                  </div>
+                  <button type="button" data-delete-id="${item.id}" class="btn-delete-history btn" style="padding: 4px 9px; font-size: 0.7rem; color: var(--accent-coral);">Delete</button>
+                </div>
+
+                <div class="history-metrics">
+                  <div>
+                    <span class="micro-label" style="display: block;">Distance</span>
+                    <strong style="font-size: 0.9rem;">${item.distance}m</strong>
+                  </div>
+                  <div>
+                    <span class="micro-label" style="display: block;">Time</span>
+                    <strong style="font-size: 0.9rem;">${formatTime(item.elapsedTime, true)}</strong>
+                  </div>
+                  <div>
+                    <span class="micro-label" style="display: block;">Avg Pace</span>
+                    <strong style="font-size: 0.9rem; color: var(--accent-cyan);">${formatPace(item.avgPaceSec)}</strong>
+                  </div>
+                  <div>
+                    <span class="micro-label" style="display: block;">Avg Power</span>
+                    <strong style="font-size: 0.9rem; color: var(--accent-emerald);">${item.avgWatts}W</strong>
+                  </div>
+                  <div>
+                    <span class="micro-label" style="display: block;">Avg SPM</span>
+                    <strong style="font-size: 0.9rem; color: var(--accent-amber);">${item.avgSpm}</strong>
+                  </div>
+                  <div>
+                    <span class="micro-label" style="display: block;">Avg / Max HR</span>
+                    <strong style="font-size: 0.86rem; color: var(--accent-crimson);">${avgHrDisplay} / ${maxHrDisplay}</strong>
+                  </div>
+                </div>
+                ${splitsHtml}
+              </div>
+            `;
+          })
+          .join('');
+
+        document.querySelectorAll('.btn-delete-history').forEach((btn) => {
+          btn.addEventListener('click', () => deleteHistoryEntry(btn.getAttribute('data-delete-id')));
+        });
+      }
+
+      function exportHistoryToCSV() {
+        const history = loadWorkoutHistory();
+        if (history.length === 0) {
+          showToast('No workouts available to export.', 'warn');
+          return;
+        }
+
+        const headers = [
+          'Date',
+          'Workout Title',
+          'Type',
+          'Total Distance (m)',
+          'Total Time (s)',
+          'Formatted Time',
+          'Avg Pace (/500m)',
+          'Avg Power (W)',
+          'Avg SPM',
+          'Avg HR (BPM)',
+          'Max HR (BPM)',
+          'Calories (kcal)',
+          'Splits Breakdown',
+        ];
+
+        const rows = history.map((item) => {
+          const splitsSummary = (item.splits || [])
+            .map((s) => {
+              const hrPart = s.avgHr > 0 ? `, AvgHR ${s.avgHr}bpm, MaxHR ${s.maxHr || s.avgHr}bpm` : '';
+              return `${s.label}: ${s.distance}m in ${formatTime(s.time, true)} (${formatPace(s.pace)}/500m @ ${s.watts}W${hrPart})`;
+            })
+            .join(' | ');
+
+          return [
+            `"${new Date(item.date).toISOString()}"`,
+            `"${item.title.replace(/"/g, '""')}"`,
+            `"${item.mode}"`,
+            item.distance,
+            item.elapsedTime,
+            `"${formatTime(item.elapsedTime, true)}"`,
+            `"${formatPace(item.avgPaceSec)}"`,
+            item.avgWatts,
+            item.avgSpm,
+            item.avgHeartRate || 0,
+            item.peakHeartRate || 0,
+            item.calories || 0,
+            `"${splitsSummary.replace(/"/g, '""')}"`,
+          ].join(',');
+        });
+
+        const csvContent = [headers.join(','), ...rows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `ergdata-pro-logbook-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+
+        showToast(`Exported ${history.length} workout(s) to CSV.`, 'success');
+      }
+
+      /* -------------------------------------------------------------------
+       * 13. EVENT WIRING & MAIN LOOP
+       * ------------------------------------------------------------------- */
+      let selectedModalMode = 'just_row';
+
+      function setWorkoutModalTab(mode) {
+        selectedModalMode = mode;
+        document.querySelectorAll('.wmode-tab').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-wmode') === mode);
+        });
+        document.querySelectorAll('.wform-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.id !== `wform-${mode}`);
+        });
+      }
+
+      function applyWorkoutConfig(config) {
+        state.workout = { ...state.workout, ...config };
+        resetSession(true);
+        dom.modalWorkout.classList.add('hidden');
+        showToast(`Loaded workout: ${state.workout.title}`, 'success');
+      }
+
+      function bindEventListeners() {
+        document.querySelectorAll('.layout-mode-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const choice = btn.getAttribute('data-layout-choice');
+            applyLayoutPreference(choice, true);
+            const label = choice === 'auto' ? `Auto (${state.effectiveLayout})` : choice.toUpperCase();
+            showToast(`Layout switched to ${label}`, 'info');
+          });
+        });
+
+        dom.btnHeaderStartPause.addEventListener('click', () => {
+          if (state.isRunning) {
+            pauseSession();
+          } else if (state.mode === 'disconnected') {
+            toggleDemoMode();
+          } else {
+            startSession(false);
+          }
+        });
+        dom.btnHeaderSave.addEventListener('click', finishAndSaveManual);
+        dom.btnHeaderReset.addEventListener('click', () => {
+          resetSession(true);
+          showToast('Session reset.', 'info');
+        });
+
+        dom.btnConnectBle.addEventListener('click', connectBluetoothRower);
+
+        dom.btnConnectHrm.addEventListener('click', (e) => {
+          e.stopPropagation();
+          dom.hrmDropdownMenu.classList.toggle('hidden');
+        });
+        document.addEventListener('click', (e) => {
+          if (!dom.hrmDropdownMenu.contains(e.target) && !dom.btnConnectHrm.contains(e.target)) {
+            closeHrmDropdown();
+          }
+        });
+        dom.btnHrmBle.addEventListener('click', connectBleHrm);
+        dom.btnHrmAnt.addEventListener('click', connectAntPlusHrm);
+        dom.btnHrmSim.addEventListener('click', () => enableSimulatedHrm(false));
+        dom.btnHrmDisconnect.addEventListener('click', () => disconnectHrm(false));
+
+        dom.btnDemoMode.addEventListener('click', toggleDemoMode);
+
+        dom.btnSimHrToggle.addEventListener('click', () => {
+          state.demoCoupleHr = !state.demoCoupleHr;
+          dom.simHrLabel.textContent = state.demoCoupleHr ? 'Sim HR: ON' : 'Sim HR: OFF';
+          dom.simHrDot.style.background = state.demoCoupleHr ? 'var(--accent-crimson)' : '#64748B';
+          if (state.demoCoupleHr && state.hrmMode === 'disconnected') {
+            enableSimulatedHrm(false);
+          } else if (!state.demoCoupleHr && state.hrmMode === 'sim_hr') {
+            disconnectHrm(false);
+          }
+        });
+
+        dom.btnEditMaxHr.addEventListener('click', () => {
+          dom.inputMaxHr.value = state.maxHr;
+          dom.checkboxHrVoiceAlerts.checked = state.hrZoneAlertsEnabled;
+          dom.modalHrSettings.classList.remove('hidden');
+        });
+        dom.btnCloseHrSettings.addEventListener('click', () => dom.modalHrSettings.classList.add('hidden'));
+        dom.btnSaveHrSettings.addEventListener('click', () => {
+          saveHrSettings(dom.inputMaxHr.value, dom.checkboxHrVoiceAlerts.checked);
+          dom.modalHrSettings.classList.add('hidden');
+          showToast(`Max HR set to ${state.maxHr} BPM`, 'success');
+        });
+
+        dom.simSpmSlider.addEventListener('input', (e) => {
+          state.sim.targetSpm = Number(e.target.value);
+          dom.simSpmVal.textContent = state.sim.targetSpm;
+        });
+
+        dom.simPowerSlider.addEventListener('input', (e) => {
+          state.sim.targetWatts = Number(e.target.value);
+          dom.simPowerVal.textContent = `${state.sim.targetWatts}W`;
+        });
+
+        document.querySelectorAll('.sim-preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const presets = {
+              warmup: { spm: 20, watts: 135 },
+              steady: { spm: 24, watts: 210 },
+              race2k: { spm: 32, watts: 330 },
+              sprint: { spm: 38, watts: 460 },
+            };
+            const p = presets[btn.getAttribute('data-sim-preset')];
+            if (!p) return;
+            state.sim.targetSpm = p.spm;
+            state.sim.targetWatts = p.watts;
+            dom.simSpmSlider.value = p.spm;
+            dom.simSpmVal.textContent = p.spm;
+            dom.simPowerSlider.value = p.watts;
+            dom.simPowerVal.textContent = `${p.watts}W`;
+
+            document.querySelectorAll('.sim-preset-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+          });
+        });
+
+        dom.btnToggleVoice.addEventListener('click', () => {
+          state.voiceEnabled = !state.voiceEnabled;
+          dom.iconVoiceOn.classList.toggle('hidden', !state.voiceEnabled);
+          dom.iconVoiceOff.classList.toggle('hidden', state.voiceEnabled);
+          showToast(state.voiceEnabled ? 'Voice audio cues enabled' : 'Voice audio cues muted', 'info');
+          if (state.voiceEnabled) speakCue('Audio cues on');
+        });
+
+        document.querySelectorAll('.chart-overlay-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.chartOverlay = btn.getAttribute('data-chart-overlay');
+            document.querySelectorAll('.chart-overlay-btn').forEach((b) => b.classList.remove('active-amber'));
+            btn.classList.add('active-amber');
+
+            if (state.chartOverlay === 'watts') {
+              dom.legendSecondary.innerHTML = '<span class="legend-line" style="background: var(--accent-amber);"></span> Power (W)';
+              dom.legendSecondary.classList.remove('hidden');
+            } else if (state.chartOverlay === 'spm') {
+              dom.legendSecondary.innerHTML = '<span class="legend-line" style="background: var(--accent-emerald);"></span> SPM';
+              dom.legendSecondary.classList.remove('hidden');
+            } else {
+              dom.legendSecondary.classList.add('hidden');
+            }
+          });
+        });
+
+        dom.btnToggleHrTrace.addEventListener('click', () => {
+          state.showHrTrace = !state.showHrTrace;
+          dom.legendHr.classList.toggle('hidden', !state.showHrTrace);
+          dom.btnToggleHrTrace.classList.toggle('active-crimson', state.showHrTrace);
+        });
+
+        dom.btnStartPause.addEventListener('click', () => {
+          if (state.isRunning) {
+            pauseSession();
+          } else if (state.mode === 'disconnected') {
+            toggleDemoMode();
+          } else {
+            startSession(false);
+          }
+        });
+
+        dom.btnLapSplit.addEventListener('click', triggerManualLapSplit);
+        dom.btnFinishSave.addEventListener('click', finishAndSaveManual);
+        dom.btnReset.addEventListener('click', () => {
+          resetSession(true);
+          showToast('Session reset.', 'info');
+        });
+
+        dom.btnOpenWorkout.addEventListener('click', () => dom.modalWorkout.classList.remove('hidden'));
+        dom.btnCloseWorkout.addEventListener('click', () => dom.modalWorkout.classList.add('hidden'));
+        dom.btnCancelWorkout.addEventListener('click', () => dom.modalWorkout.classList.add('hidden'));
+
+        document.querySelectorAll('.wmode-tab').forEach((tab) => {
+          tab.addEventListener('click', () => setWorkoutModalTab(tab.getAttribute('data-wmode')));
+        });
+
+        $('input-int-work-type').addEventListener('change', (e) => {
+          $('label-int-work-val').textContent = e.target.value === 'distance' ? 'Work Distance (m)' : 'Work Duration (sec)';
+        });
+        $('input-int-rest-type').addEventListener('change', (e) => {
+          $('label-int-rest-val').textContent = e.target.value === 'distance' ? 'Rest Distance (m)' : 'Rest Duration (sec)';
+        });
+
+        document.querySelectorAll('.workout-preset-card, .preset-card').forEach((card) => {
+          card.addEventListener('click', () => {
+            const map = {
+              just_row: { mode: 'just_row', title: 'Just Row — Free Session' },
+              '2000m': { mode: 'distance', title: '2000m Benchmark Piece', targetDistance: 2000 },
+              '5000m': { mode: 'distance', title: '5000m Endurance Piece', targetDistance: 5000 },
+              '20min': { mode: 'time', title: '20:00 Steady State', targetTime: 1200 },
+              '4x1000m': { mode: 'intervals', title: '4 × 1000m / 2:00r', rounds: 4, workType: 'distance', workValue: 1000, restType: 'time', restValue: 120 },
+              '8x500m': { mode: 'intervals', title: '8 × 500m / 1:00r', rounds: 8, workType: 'distance', workValue: 500, restType: 'time', restValue: 60 },
+            };
+            const cfg = map[card.getAttribute('data-workout-preset')];
+            if (cfg) applyWorkoutConfig(cfg);
+          });
+        });
+
+        dom.btnApplyWorkout.addEventListener('click', () => {
+          if (selectedModalMode === 'just_row') {
+            applyWorkoutConfig({ mode: 'just_row', title: 'Just Row — Free Session' });
+          } else if (selectedModalMode === 'distance') {
+            const dist = Math.max(100, Number($('input-single-distance').value) || 2000);
+            applyWorkoutConfig({ mode: 'distance', title: `${dist}m Single Distance`, targetDistance: dist });
+          } else if (selectedModalMode === 'time') {
+            const mins = Math.max(0, Number($('input-single-minutes').value) || 0);
+            const secs = Math.max(0, Number($('input-single-seconds').value) || 0);
+            const totalSec = Math.max(10, mins * 60 + secs);
+            applyWorkoutConfig({ mode: 'time', title: `${formatTime(totalSec, false)} Timed Piece`, targetTime: totalSec });
+          } else if (selectedModalMode === 'intervals') {
+            const rounds = Math.max(1, Number($('input-int-rounds').value) || 4);
+            const workType = $('input-int-work-type').value;
+            const workValue = Math.max(10, Number($('input-int-work-val').value) || 500);
+            const restType = $('input-int-rest-type').value;
+            const restValue = Math.max(0, Number($('input-int-rest-val').value) || 60);
+            const workStr = workType === 'distance' ? `${workValue}m` : formatTime(workValue, false);
+            const restStr = restType === 'distance' ? `${restValue}m` : formatTime(restValue, false);
+            applyWorkoutConfig({
+              mode: 'intervals',
+              title: `${rounds} × ${workStr} / ${restStr}r`,
+              rounds,
+              workType,
+              workValue,
+              restType,
+              restValue,
+            });
+          }
+        });
+
+        dom.btnOpenHistory.addEventListener('click', () => {
+          renderHistoryModal();
+          dom.modalHistory.classList.remove('hidden');
+        });
+        dom.btnCloseHistory.addEventListener('click', () => dom.modalHistory.classList.add('hidden'));
+        dom.btnExportCsv.addEventListener('click', exportHistoryToCSV);
+
+        window.addEventListener('resize', () => {
+          if (state.layoutPreference === 'auto') {
+            applyLayoutPreference('auto', false);
+          }
+          if (state.effectiveLayout === 'full') {
+            renderTelemetryChart();
+          }
+        });
+      }
+
+      /* -------------------------------------------------------------------
+       * 14. ANIMATION LOOP & INITIALIZATION
+       * ------------------------------------------------------------------- */
+      let lastFrameTimestamp = null;
+
+      function mainLoop(timestamp) {
+        if (lastFrameTimestamp === null) lastFrameTimestamp = timestamp;
+        const dt = Math.min(0.25, (timestamp - lastFrameTimestamp) / 1000);
+        lastFrameTimestamp = timestamp;
+
+        if (state.isRunning) {
+          stepDemoPhysics(dt);
+          evaluateWorkoutProgress(dt);
+          pushChartPoint();
+        } else if (state.hrmMode === 'sim_hr') {
+          stepDemoPhysics(dt);
+        }
+
+        renderDashboardUI();
+        if (state.effectiveLayout === 'full') {
+          renderTelemetryChart();
+        }
+        requestAnimationFrame(mainLoop);
+      }
+
+      try {
+        loadHrSettings();
+        loadLayoutPreference();
+        bindEventListeners();
+        updateHistoryCountBadge();
+        renderDashboardUI();
+        if (state.effectiveLayout === 'full') {
+          renderTelemetryChart();
+        }
+        requestAnimationFrame(mainLoop);
+      } catch (err) {
+        console.error('Initialization error:', err);
+      }
+    });
+  </script>
+</body>
+</html>
