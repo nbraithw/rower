@@ -52,6 +52,12 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    html:fullscreen, body:fullscreen {
+      background-color: var(--bg-canvas);
+      width: 100%;
+      height: 100%;
+    }
+
     .tabular-nums {
       font-family: var(--font-mono);
       font-variant-numeric: tabular-nums;
@@ -270,6 +276,12 @@
     .btn-cyan:hover {
       background: #33ecff;
       border-color: #33ecff;
+    }
+
+    .btn-cyan-outline {
+      border-color: rgba(0, 229, 255, 0.45);
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
     }
 
     .btn-emerald-active {
@@ -911,6 +923,11 @@
       border-radius: 8px;
     }
 
+    body.layout-simple .btn-icon {
+      padding: 6px;
+      min-width: 30px;
+    }
+
     body.layout-simple .seg-btn {
       padding: 4px 7px;
       font-size: 0.66rem;
@@ -1298,6 +1315,16 @@
           </svg>
           <svg id="icon-voice-off" class="hidden" width="16" height="16" fill="none" stroke="var(--text-muted)" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+        </button>
+
+        <!-- Full-Screen Maximize Toggle (Hides Chrome Address Bar & Menus) -->
+        <button id="btn-toggle-fullscreen" type="button" class="btn btn-icon" title="Toggle Full-Screen Mode (Hide Browser Bars)" aria-label="Toggle Full-Screen Mode">
+          <svg id="icon-fullscreen-enter" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+          </svg>
+          <svg id="icon-fullscreen-exit" class="hidden" width="16" height="16" fill="none" stroke="var(--accent-cyan)" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5" />
           </svg>
         </button>
       </div>
@@ -1802,6 +1829,15 @@
           </div>
         </div>
 
+        <!-- Live FTMS Raw Packet Inspector -->
+        <div>
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <label class="field-label" style="margin-bottom: 0;">FTMS Raw Packet Log (0x2AD1)</label>
+            <button id="btn-copy-ftms-log" type="button" class="btn" style="padding: 4px 8px; font-size: 0.7rem;">Copy Log</button>
+          </div>
+          <pre id="ftms-debug-log" style="margin: 0; padding: 10px; max-height: 150px; overflow-y: auto; border-radius: 10px; background: #07090d; border: 1px solid var(--border-subtle); color: #93c5fd; font-family: var(--font-mono); font-size: 0.68rem; line-height: 1.4; white-space: pre-wrap;">Waiting for Bluetooth FTMS packets...</pre>
+        </div>
+
         <div style="display: flex; justify-content: flex-end;">
           <button id="btn-save-pace-calib" type="button" class="btn btn-cyan">Apply Calibration</button>
         </div>
@@ -1852,6 +1888,7 @@
         paceCalibMode: 'auto_watts', // 'auto_watts' | 'ftms_raw' | 'ftms_half'
         paceSourceLabel: 'C2 WATTS',
         lastRawFtmsPace: 0,
+        ftmsPacketLog: [],
 
         // Hardware FTMS baseline deltas for true Pause/Resume isolation
         hwBaselineInitialized: false,
@@ -1993,6 +2030,10 @@
         iconVoiceOn: $('icon-voice-on'),
         iconVoiceOff: $('icon-voice-off'),
 
+        btnToggleFullscreen: $('btn-toggle-fullscreen'),
+        iconFullscreenEnter: $('icon-fullscreen-enter'),
+        iconFullscreenExit: $('icon-fullscreen-exit'),
+
         workoutPhaseBadge: $('workout-phase-badge'),
         workoutTitleDisplay: $('workout-title-display'),
         workoutSubtitleDisplay: $('workout-subtitle-display'),
@@ -2082,6 +2123,8 @@
         calibDebugRawPace: $('calib-debug-raw-pace'),
         calibDebugWatts: $('calib-debug-watts'),
         calibDebugCp: $('calib-debug-cp'),
+        ftmsDebugLog: $('ftms-debug-log'),
+        btnCopyFtmsLog: $('btn-copy-ftms-log'),
       };
 
       let lastFrameTimestamp = null;
@@ -2156,8 +2199,62 @@
       }
 
       /* -------------------------------------------------------------------
-       * 4. RESPONSIVE LAYOUT CONTROLLER (AUTO / SIMPLE / FULL)
+       * 4. FULL-SCREEN API & RESPONSIVE LAYOUT CONTROLLER
        * ------------------------------------------------------------------- */
+      function getFullscreenElement() {
+        return (
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.mozFullScreenElement ||
+          document.msFullscreenElement ||
+          null
+        );
+      }
+
+      function syncFullscreenButtonUI() {
+        const isFs = Boolean(getFullscreenElement());
+        if (dom.iconFullscreenEnter) dom.iconFullscreenEnter.classList.toggle('hidden', isFs);
+        if (dom.iconFullscreenExit) dom.iconFullscreenExit.classList.toggle('hidden', !isFs);
+        if (dom.btnToggleFullscreen) {
+          dom.btnToggleFullscreen.classList.toggle('btn-cyan-outline', isFs);
+          dom.btnToggleFullscreen.title = isFs
+            ? 'Exit Full-Screen Mode (Esc)'
+            : 'Maximize Full-Screen (Hide Browser Bars)';
+        }
+        setTimeout(() => {
+          applyResponsiveLayout();
+          resizeTelemetryCanvas();
+        }, 80);
+      }
+
+      async function toggleFullscreen() {
+        try {
+          if (!getFullscreenElement()) {
+            const root = document.documentElement;
+            if (root.requestFullscreen) {
+              await root.requestFullscreen({ navigationUI: 'hide' });
+            } else if (root.webkitRequestFullscreen) {
+              await root.webkitRequestFullscreen();
+            } else if (root.msRequestFullscreen) {
+              await root.msRequestFullscreen();
+            } else {
+              showToast('Full-screen mode is not supported in this browser.', 'warn');
+              return;
+            }
+          } else {
+            if (document.exitFullscreen) {
+              await document.exitFullscreen();
+            } else if (document.webkitExitFullscreen) {
+              await document.webkitExitFullscreen();
+            } else if (document.msExitFullscreen) {
+              await document.msExitFullscreen();
+            }
+          }
+        } catch (err) {
+          showToast('Full-screen blocked by browser or iframe permissions.', 'warn');
+        }
+      }
+
       function detectShouldUseSimpleLayout() {
         const w = window.innerWidth;
         const h = window.innerHeight;
@@ -2262,6 +2359,13 @@
 
       function parseFTMSRowerData(dataView) {
         if (!dataView || dataView.byteLength < 2) return;
+
+        // Capture raw hex bytes for the FTMS Packet Inspector
+        const rawHexBytes = [];
+        for (let b = 0; b < dataView.byteLength; b++) {
+          rawHexBytes.push(dataView.getUint8(b).toString(16).padStart(2, '0').toUpperCase());
+        }
+
         let offset = 0;
         const flags = dataView.getUint16(offset, true);
         offset += 2;
@@ -2369,6 +2473,14 @@
 
         // Resolve instantaneous pace using Concept2 physics or selected FTMS scaling
         const resolvedPace = resolveCurrentPaceFromFtms(pktRawInstPace, resolvedWatts, pktSpm);
+
+        // Append decoded snapshot to the live FTMS debug ring buffer (last 25 packets)
+        const logEntry = `[${new Date().toTimeString().slice(0, 8)}] HEX:${rawHexBytes.join(' ')} | flags:0x${flags.toString(16).padStart(4, '0')} | spm:${pktSpm} strk:${pktStrokeCount ?? '-'} dist:${pktDistance ?? '-'} rawPace:${pktRawInstPace} w:${pktWatts ?? '-'} t:${pktElapsedTime ?? '-'}`;
+        state.ftmsPacketLog.unshift(logEntry);
+        if (state.ftmsPacketLog.length > 25) state.ftmsPacketLog.pop();
+        if (dom.ftmsDebugLog && !dom.modalPaceCalib.classList.contains('hidden')) {
+          dom.ftmsDebugLog.textContent = state.ftmsPacketLog.join('\n');
+        }
 
         // Update live instantaneous cadence/power/pace displays
         state.spm = pktSpm;
@@ -3763,6 +3875,12 @@
         window.addEventListener('resize', applyResponsiveLayout);
         window.addEventListener('orientationchange', () => setTimeout(applyResponsiveLayout, 120));
 
+        document.addEventListener('fullscreenchange', syncFullscreenButtonUI);
+        document.addEventListener('webkitfullscreenchange', syncFullscreenButtonUI);
+        if (dom.btnToggleFullscreen) {
+          dom.btnToggleFullscreen.addEventListener('click', toggleFullscreen);
+        }
+
         dom.btnLayoutAuto.addEventListener('click', () => setLayoutPreference('auto'));
         dom.btnLayoutSimple.addEventListener('click', () => setLayoutPreference('simple'));
         dom.btnLayoutFull.addEventListener('click', () => setLayoutPreference('full'));
@@ -3970,8 +4088,27 @@
           dom.calibDebugRawPace.textContent = state.lastRawFtmsPace > 0 ? `${state.lastRawFtmsPace} (${formatPace(state.lastRawFtmsPace)})` : 'None yet';
           dom.calibDebugWatts.textContent = state.watts > 0 ? `${state.watts}W → ${formatPace(paceFromWatts(state.watts))}/500m` : '0W';
           dom.calibDebugCp.textContent = state.ftmsControlPointChar ? 'Supported (0x2AD9)' : 'Software Delta Pause';
+          if (dom.ftmsDebugLog) {
+            dom.ftmsDebugLog.textContent = state.ftmsPacketLog.length > 0
+              ? state.ftmsPacketLog.join('\n')
+              : 'Waiting for Bluetooth FTMS packets...';
+          }
           dom.modalPaceCalib.classList.remove('hidden');
         });
+        if (dom.btnCopyFtmsLog) {
+          dom.btnCopyFtmsLog.addEventListener('click', () => {
+            const textToCopy = state.ftmsPacketLog.length > 0
+              ? state.ftmsPacketLog.join('\n')
+              : 'No FTMS packets captured yet.';
+            const ta = document.createElement('textarea');
+            ta.value = textToCopy;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('FTMS packet log copied to clipboard!', 'success');
+          });
+        }
         dom.btnClosePaceCalib.addEventListener('click', () => dom.modalPaceCalib.classList.add('hidden'));
         dom.btnSavePaceCalib.addEventListener('click', () => {
           savePaceCalibSettings(dom.selectPaceCalibMode.value);
