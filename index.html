@@ -1448,9 +1448,9 @@
         <div class="card">
           <div class="card-header">
             <span class="card-label">Distance</span>
-            <span class="unit-tag">METERS</span>
+            <span id="distance-unit-tag" class="unit-tag">METERS • 0.1M</span>
           </div>
-          <div id="metric-distance" class="metric-big tabular-nums">0</div>
+          <div id="metric-distance" class="metric-big tabular-nums">0.0</div>
           <div class="metric-footer">
             <span id="metric-dist-secondary-label">Avg / Stroke</span>
             <strong id="metric-dist-per-stroke" class="tabular-nums" style="color: #fff;">0.0 m</strong>
@@ -1810,7 +1810,18 @@
             <option value="ftms_half">FTMS Half-Second Ticks (0.5x scaling)</option>
           </select>
           <p style="font-size: 0.72rem; color: var(--text-muted); margin: 8px 0 0 0; line-height: 1.45;">
-            <strong>Auto (Watts → C2)</strong> computes exact pace via <code>500 × ∛(2.80 / Watts)</code> whenever power is broadcast (e.g., 180W = 2:04.8/500m), eliminating half-second or vendor FTMS pace quirks. Average Pace is always computed directly from active Distance &amp; Elapsed Time.
+            <strong>Auto (Watts → C2)</strong> computes exact pace via <code>500 × ∛(2.80 / Watts)</code> whenever power is broadcast, eliminating half-second or vendor FTMS pace quirks.
+          </p>
+        </div>
+
+        <div>
+          <label for="select-distance-source-mode" class="field-label">Distance Calculation Source</label>
+          <select id="select-distance-source-mode" class="field-input" style="font-family: var(--font-sans);">
+            <option value="physics_integrated">Physics-Integrated (0.1m smooth from Power/Pace) [Recommended]</option>
+            <option value="ftms_raw_meters">Rower Monitor Raw Meters (Integer hardware counter)</option>
+          </select>
+          <p style="font-size: 0.72rem; color: var(--text-muted); margin: 8px 0 0 0; line-height: 1.45;">
+            <strong>Physics-Integrated</strong> integrates instantaneous speed (<code>500 ÷ Pace</code>) continuously so harder pulls cover more meters per stroke with <code>0.1m</code> precision instead of jumping in fixed hardware steps.
           </p>
         </div>
 
@@ -1824,6 +1835,10 @@
             <strong id="calib-debug-watts" style="color: var(--accent-emerald);">--</strong>
           </div>
           <div style="display: flex; justify-content: space-between;">
+            <span>Rower Raw HW Distance:</span>
+            <strong id="calib-debug-hw-dist" style="color: #fff;">--</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between;">
             <span>FTMS Control Point (0x2AD9):</span>
             <strong id="calib-debug-cp" style="color: var(--accent-cyan);">Not Connected</strong>
           </div>
@@ -1831,9 +1846,12 @@
 
         <!-- Live FTMS Raw Packet Inspector -->
         <div>
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 6px;">
             <label class="field-label" style="margin-bottom: 0;">FTMS Raw Packet Log (0x2AD1)</label>
-            <button id="btn-copy-ftms-log" type="button" class="btn" style="padding: 4px 8px; font-size: 0.7rem;">Copy Log</button>
+            <div style="display: flex; gap: 6px;">
+              <button id="btn-clear-ftms-log" type="button" class="btn" style="padding: 4px 8px; font-size: 0.7rem;">Clear</button>
+              <button id="btn-copy-ftms-log" type="button" class="btn" style="padding: 4px 8px; font-size: 0.7rem;">Copy Log</button>
+            </div>
           </div>
           <pre id="ftms-debug-log" style="margin: 0; padding: 10px; max-height: 150px; overflow-y: auto; border-radius: 10px; background: #07090d; border: 1px solid var(--border-subtle); color: #93c5fd; font-family: var(--font-mono); font-size: 0.68rem; line-height: 1.4; white-space: pre-wrap;">Waiting for Bluetooth FTMS packets...</pre>
         </div>
@@ -1875,6 +1893,7 @@
       const HR_SETTINGS_KEY = 'ergdata_pro_hr_settings_v1';
       const LAYOUT_PREF_KEY = 'ergdata_pro_layout_pref_v1';
       const PACE_CALIB_KEY = 'ergdata_pro_pace_calib_v1';
+      const DIST_SOURCE_KEY = 'ergdata_pro_dist_source_v1';
 
       const state = {
         mode: 'disconnected', // 'disconnected' | 'ble' | 'demo'
@@ -1886,16 +1905,22 @@
         ftmsControlGranted: false,
 
         paceCalibMode: 'auto_watts', // 'auto_watts' | 'ftms_raw' | 'ftms_half'
+        distanceSourceMode: 'physics_integrated', // 'physics_integrated' | 'ftms_raw_meters'
         paceSourceLabel: 'C2 WATTS',
         lastRawFtmsPace: 0,
         ftmsPacketLog: [],
 
         // Hardware FTMS baseline deltas for true Pause/Resume isolation
-        hwBaselineInitialized: false,
+        hwDistBaselineSet: false,
+        hwTimeBaselineSet: false,
+        hwStrokesBaselineSet: false,
         lastHwDist: 0,
         lastHwTime: 0,
         lastHwStrokes: 0,
+        rawHwSessionDistance: 0,
         lastBlePacketWallMs: 0,
+        lastBleActiveDriveWallMs: 0,
+        allowRowerEmbeddedHr: false,
 
         hrmMode: 'disconnected', // 'disconnected' | 'ble_hr' | 'ant_hr' | 'sim_hr'
         hrmDeviceName: '',
@@ -1915,7 +1940,7 @@
         hrZoneAlertsEnabled: true,
         currentHrZone: 0,
         lastAnnouncedHrZone: 0,
-        demoCoupleHr: true,
+        demoCoupleHr: false,
         _simHrFloat: 74,
 
         isRunning: false,
@@ -2054,6 +2079,7 @@
         metricSpm: $('metric-spm'),
         metricAvgSpm: $('metric-avg-spm'),
         metricStrokeCount: $('metric-stroke-count'),
+        distanceUnitTag: $('distance-unit-tag'),
         metricDistance: $('metric-distance'),
         metricDistSecondaryLabel: $('metric-dist-secondary-label'),
         metricDistPerStroke: $('metric-dist-per-stroke'),
@@ -2119,12 +2145,15 @@
         btnOpenPaceCalib: $('btn-open-pace-calib'),
         btnClosePaceCalib: $('btn-close-pace-calib'),
         selectPaceCalibMode: $('select-pace-calib-mode'),
+        selectDistanceSourceMode: $('select-distance-source-mode'),
         btnSavePaceCalib: $('btn-save-pace-calib'),
         calibDebugRawPace: $('calib-debug-raw-pace'),
         calibDebugWatts: $('calib-debug-watts'),
+        calibDebugHwDist: $('calib-debug-hw-dist'),
         calibDebugCp: $('calib-debug-cp'),
         ftmsDebugLog: $('ftms-debug-log'),
         btnCopyFtmsLog: $('btn-copy-ftms-log'),
+        btnClearFtmsLog: $('btn-clear-ftms-log'),
       };
 
       let lastFrameTimestamp = null;
@@ -2375,6 +2404,7 @@
         let pktDistance = null;
         let pktRawInstPace = 0;
         let pktWatts = null;
+        let pktAvgWatts = null;
         let pktCalories = null;
         let pktEmbeddedHr = 0;
         let pktElapsedTime = null;
@@ -2422,8 +2452,9 @@
           offset += 2;
         }
 
-        // Bit 6 (0x0040): Average Power present (sint16)
+        // Bit 6 (0x0040): Average Power present (sint16, Watts)
         if ((flags & 0x0040) !== 0 && offset + 2 <= dataView.byteLength) {
+          pktAvgWatts = Math.max(0, dataView.getInt16(offset, true));
           offset += 2;
         }
 
@@ -2457,88 +2488,108 @@
         }
 
         // Bit 12 (0x1000): Remaining Time present (uint16, 1s units)
-        if ((flags & 0x1000) !== 0 && offset + 2 <= dataView.byteLength) {
-          offset += 2;
-        }
+        const resolvedWatts =
+          pktWatts !== null && pktWatts > 0
+            ? pktWatts
+            : pktAvgWatts !== null && pktAvgWatts > 0 && (pktSpm > 0 || pktRawInstPace > 0)
+              ? pktAvgWatts
+              : pktWatts !== null
+                ? pktWatts
+                : state.watts;
 
-        // Derive Power if omitted by rower but raw pace is valid
-        let resolvedWatts = pktWatts !== null ? pktWatts : 0;
-        if (resolvedWatts === 0 && pktRawInstPace > 0 && pktRawInstPace < 65535) {
-          const effectiveRawPace =
-            state.paceCalibMode === 'ftms_half' || (state.paceCalibMode === 'auto_watts' && pktRawInstPace > 240 && pktSpm > 16)
-              ? pktRawInstPace * 0.5
-              : pktRawInstPace;
-          resolvedWatts = wattsFromPace(effectiveRawPace);
-        }
-
-        // Resolve instantaneous pace using Concept2 physics or selected FTMS scaling
         const resolvedPace = resolveCurrentPaceFromFtms(pktRawInstPace, resolvedWatts, pktSpm);
 
-        // Append decoded snapshot to the live FTMS debug ring buffer (last 25 packets)
-        const logEntry = `[${new Date().toTimeString().slice(0, 8)}] HEX:${rawHexBytes.join(' ')} | flags:0x${flags.toString(16).padStart(4, '0')} | spm:${pktSpm} strk:${pktStrokeCount ?? '-'} dist:${pktDistance ?? '-'} rawPace:${pktRawInstPace} w:${pktWatts ?? '-'} t:${pktElapsedTime ?? '-'}`;
+        // Append decoded snapshot to the live FTMS debug ring buffer (last 30 packets)
+        const logEntry = `[${new Date().toTimeString().slice(0, 8)}] HEX:${rawHexBytes.join(' ')} | flags:0x${flags.toString(16).padStart(4, '0')} | spm:${pktSpm} strk:${pktStrokeCount ?? '-'} dist:${pktDistance ?? '-'} rawPace:${pktRawInstPace} w:${pktWatts ?? '-'} avgW:${pktAvgWatts ?? '-'} t:${pktElapsedTime ?? '-'}`;
         state.ftmsPacketLog.unshift(logEntry);
-        if (state.ftmsPacketLog.length > 25) state.ftmsPacketLog.pop();
+        if (state.ftmsPacketLog.length > 30) state.ftmsPacketLog.pop();
         if (dom.ftmsDebugLog && !dom.modalPaceCalib.classList.contains('hidden')) {
           dom.ftmsDebugLog.textContent = state.ftmsPacketLog.join('\n');
         }
 
         // Update live instantaneous cadence/power/pace displays
-        state.spm = pktSpm;
-        state.watts = resolvedWatts;
-        state.currentPaceSec = resolvedPace;
+        if (!moreData) state.spm = pktSpm;
+        if (pktWatts !== null || resolvedWatts > 0) state.watts = resolvedWatts;
+        if (resolvedPace > 0 || pktRawInstPace > 0) state.currentPaceSec = resolvedPace;
 
-        // If rower broadcasts HR in Bit 9 and no dedicated HRM strap is active, ingest it
-        if (pktEmbeddedHr > 25 && pktEmbeddedHr < 250 && state.hrmMode === 'disconnected') {
+        // Ignore phantom/noise embedded HR bytes from rowers (e.g., Merach 0x0B00 Bit 9) unless explicitly enabled
+        if (state.allowRowerEmbeddedHr && pktEmbeddedHr > 25 && pktEmbeddedHr < 250 && state.hrmMode === 'disconnected') {
           ingestHeartRateBpm(pktEmbeddedHr);
         }
 
-        // Auto-start session only if not yet started AND not explicitly paused by user
-        if (!state.isRunning && !state.isPaused && !state.isCompleted && (pktSpm > 0 || resolvedWatts > 0)) {
+        // Track independent per-field baselines (Merach alternates 0x0B00 [time/strokes] and 0x00FF [dist/watts/pace])
+        let deltaDist = 0;
+        let deltaTime = 0;
+        let deltaStrokes = 0;
+
+        if (pktDistance !== null) {
+          if (!state.hwDistBaselineSet) {
+            state.lastHwDist = pktDistance;
+            state.hwDistBaselineSet = true;
+          } else {
+            deltaDist = pktDistance >= state.lastHwDist ? pktDistance - state.lastHwDist : pktDistance;
+            state.lastHwDist = pktDistance;
+          }
+        }
+
+        if (pktElapsedTime !== null) {
+          if (!state.hwTimeBaselineSet) {
+            state.lastHwTime = pktElapsedTime;
+            state.hwTimeBaselineSet = true;
+          } else {
+            deltaTime = pktElapsedTime >= state.lastHwTime ? pktElapsedTime - state.lastHwTime : pktElapsedTime;
+            state.lastHwTime = pktElapsedTime;
+          }
+        }
+
+        if (pktStrokeCount !== null) {
+          if (!state.hwStrokesBaselineSet) {
+            state.lastHwStrokes = pktStrokeCount;
+            state.hwStrokesBaselineSet = true;
+          } else {
+            deltaStrokes = pktStrokeCount >= state.lastHwStrokes ? pktStrokeCount - state.lastHwStrokes : pktStrokeCount;
+            state.lastHwStrokes = pktStrokeCount;
+          }
+        }
+
+        // Auto-start session on any active stroke, power, distance delta, or time delta (unless explicitly paused)
+        const hasActiveMovement =
+          pktSpm > 0 ||
+          resolvedWatts > 0 ||
+          deltaDist > 0 ||
+          deltaStrokes > 0 ||
+          (deltaTime > 0 && state.elapsedTime === 0);
+
+        if (!state.isRunning && !state.isPaused && !state.isCompleted && hasActiveMovement) {
           startSession(true);
         }
-
-        // Initialize hardware baseline on first packet after connect or reset
-        if (!state.hwBaselineInitialized) {
-          state.lastHwDist = pktDistance !== null ? pktDistance : 0;
-          state.lastHwTime = pktElapsedTime !== null ? pktElapsedTime : 0;
-          state.lastHwStrokes = pktStrokeCount !== null ? pktStrokeCount : 0;
-          state.hwBaselineInitialized = true;
-          state.lastBlePacketWallMs = performance.now();
-          if (state.isRunning && !state.isPaused) {
-            recordTelemetrySample();
-          }
-          return;
-        }
-
-        // Calculate hardware deltas since last packet
-        const deltaDist = pktDistance !== null ? Math.max(0, pktDistance - state.lastHwDist) : 0;
-        const deltaTime = pktElapsedTime !== null ? Math.max(0, pktElapsedTime - state.lastHwTime) : 0;
-        const deltaStrokes = pktStrokeCount !== null ? Math.max(0, pktStrokeCount - state.lastHwStrokes) : 0;
-
-        // Always advance hardware baselines so paused deltas are discarded cleanly
-        if (pktDistance !== null) state.lastHwDist = pktDistance;
-        if (pktElapsedTime !== null) state.lastHwTime = pktElapsedTime;
-        if (pktStrokeCount !== null) state.lastHwStrokes = pktStrokeCount;
 
         // Only accumulate workout distance, elapsed time, and strokes when actively running & unpaused
         if (state.isRunning && !state.isPaused && !state.isCompleted) {
           state.lastBlePacketWallMs = performance.now();
-
-          if (pktDistance !== null) {
-            state.distance += deltaDist;
-          } else if (resolvedPace > 0 && deltaTime > 0) {
-            state.distance += (500 / resolvedPace) * deltaTime;
+          if (resolvedWatts > 0 || pktSpm > 0 || deltaDist > 0 || deltaStrokes > 0) {
+            state.lastBleActiveDriveWallMs = state.lastBlePacketWallMs;
           }
 
-          if (pktStrokeCount !== null) {
+          if (pktDistance !== null && deltaDist > 0) {
+            state.rawHwSessionDistance += deltaDist;
+          }
+
+          if (state.distanceSourceMode === 'ftms_raw_meters') {
+            if (pktDistance !== null && deltaDist > 0) {
+              state.distance += deltaDist;
+            } else if (resolvedPace > 0 && deltaTime > 0 && pktDistance === null) {
+              state.distance += (500 / resolvedPace) * deltaTime;
+            }
+          }
+
+          if (pktStrokeCount !== null && deltaStrokes > 0) {
             state.strokeCount += deltaStrokes;
           }
 
-          // Snap elapsed time cleanly to hardware second deltas if drift exceeds 1.2s
+          // Keep elapsed time locked to hardware second ticks when deltaTime advances
           if (pktElapsedTime !== null && deltaTime > 0) {
-            if (Math.abs(state.elapsedTime - (Math.floor(state.elapsedTime) + deltaTime)) > 1.2) {
-              state.elapsedTime = Math.floor(state.elapsedTime) + deltaTime;
-            }
+            state.elapsedTime = Math.floor(state.elapsedTime) + deltaTime;
           }
 
           if (pktCalories !== null && pktCalories > state.calories) {
@@ -2570,7 +2621,9 @@
             state.bleCharacteristic = null;
             state.ftmsControlPointChar = null;
             state.ftmsControlGranted = false;
-            state.hwBaselineInitialized = false;
+            state.hwDistBaselineSet = false;
+            state.hwTimeBaselineSet = false;
+            state.hwStrokesBaselineSet = false;
             updateConnectionUI('disconnected');
             showToast('Rower Bluetooth connection lost.', 'warn');
           });
@@ -2589,9 +2642,9 @@
             } catch (e) {}
           } catch (cpErr) {
             state.ftmsControlPointChar = null;
-          }
-
-          state.hwBaselineInitialized = false;
+          state.hwDistBaselineSet = false;
+          state.hwTimeBaselineSet = false;
+          state.hwStrokesBaselineSet = false;
           await characteristic.startNotifications();
           characteristic.addEventListener('characteristicvaluechanged', (event) => {
             parseFTMSRowerData(event.target.value);
@@ -3026,6 +3079,20 @@
 
           const speedMps = state.currentPaceSec > 0 ? 500 / state.currentPaceSec : 0;
           state.distance += speedMps * dt;
+        } else if (
+          state.mode === 'ble' &&
+          state.distanceSourceMode === 'physics_integrated' &&
+          state.isRunning &&
+          !state.isPaused &&
+          !state.isCompleted
+        ) {
+          // Smooth 60fps physics distance integration from live Power/Pace (0.1m resolution)
+          const sinceActiveMs = performance.now() - state.lastBleActiveDriveWallMs;
+          const isActivelyPulling = (state.watts > 0 || state.spm > 0) && sinceActiveMs < 3500;
+          if (isActivelyPulling && state.currentPaceSec > 15 && state.currentPaceSec < 599) {
+            const speedMps = 500 / state.currentPaceSec;
+            state.distance += speedMps * dt;
+          }
         }
 
         if (state.hrmMode === 'sim_hr') {
@@ -3314,7 +3381,11 @@
         state.isRunning = false;
         state.isPaused = false;
         state.isCompleted = false;
-        state.hwBaselineInitialized = false;
+        state.hwDistBaselineSet = false;
+        state.hwTimeBaselineSet = false;
+        state.hwStrokesBaselineSet = false;
+        state.rawHwSessionDistance = 0;
+        state.lastBleActiveDriveWallMs = 0;
         state.currentPaceSec = 0;
         state.avgPaceSec = 0;
         state.bestSplitPaceSec = Infinity;
@@ -3454,7 +3525,13 @@
         dom.metricAvgSpm.textContent = state.avgSpm;
         dom.metricStrokeCount.textContent = state.strokeCount;
 
-        dom.metricDistance.textContent = Math.floor(state.distance);
+        const useTenthsDist = state.mode === 'demo' || state.distanceSourceMode === 'physics_integrated';
+        if (dom.distanceUnitTag) {
+          dom.distanceUnitTag.textContent = useTenthsDist ? 'METERS • 0.1M' : 'METERS • RAW';
+        }
+        dom.metricDistance.textContent = useTenthsDist
+          ? state.distance.toFixed(1)
+          : Math.floor(state.distance).toString();
         if (state.workout.mode === 'single_distance') {
           const left = Math.max(0, Math.ceil(state.workout.targetDistance - state.distance));
           dom.metricDistPerStroke.textContent = `${left} m left`;
@@ -3845,13 +3922,21 @@
           if (saved === 'auto_watts' || saved === 'ftms_raw' || saved === 'ftms_half') {
             state.paceCalibMode = saved;
           }
+          const savedDist = localStorage.getItem(DIST_SOURCE_KEY);
+          if (savedDist === 'physics_integrated' || savedDist === 'ftms_raw_meters') {
+            state.distanceSourceMode = savedDist;
+          }
         } catch (e) {}
       }
 
-      function savePaceCalibSettings(mode) {
+      function savePaceCalibSettings(mode, distMode) {
         if (mode === 'auto_watts' || mode === 'ftms_raw' || mode === 'ftms_half') {
           state.paceCalibMode = mode;
           try { localStorage.setItem(PACE_CALIB_KEY, mode); } catch (e) {}
+        }
+        if (distMode === 'physics_integrated' || distMode === 'ftms_raw_meters') {
+          state.distanceSourceMode = distMode;
+          try { localStorage.setItem(DIST_SOURCE_KEY, distMode); } catch (e) {}
         }
       }
 
@@ -4085,8 +4170,14 @@
         // Pace Calibration Modal
         dom.btnOpenPaceCalib.addEventListener('click', () => {
           dom.selectPaceCalibMode.value = state.paceCalibMode;
+          if (dom.selectDistanceSourceMode) {
+            dom.selectDistanceSourceMode.value = state.distanceSourceMode;
+          }
           dom.calibDebugRawPace.textContent = state.lastRawFtmsPace > 0 ? `${state.lastRawFtmsPace} (${formatPace(state.lastRawFtmsPace)})` : 'None yet';
           dom.calibDebugWatts.textContent = state.watts > 0 ? `${state.watts}W → ${formatPace(paceFromWatts(state.watts))}/500m` : '0W';
+          if (dom.calibDebugHwDist) {
+            dom.calibDebugHwDist.textContent = `${Math.round(state.rawHwSessionDistance)} m`;
+          }
           dom.calibDebugCp.textContent = state.ftmsControlPointChar ? 'Supported (0x2AD9)' : 'Software Delta Pause';
           if (dom.ftmsDebugLog) {
             dom.ftmsDebugLog.textContent = state.ftmsPacketLog.length > 0
@@ -4109,11 +4200,20 @@
             showToast('FTMS packet log copied to clipboard!', 'success');
           });
         }
+        if (dom.btnClearFtmsLog) {
+          dom.btnClearFtmsLog.addEventListener('click', () => {
+            state.ftmsPacketLog = [];
+            if (dom.ftmsDebugLog) dom.ftmsDebugLog.textContent = 'Log cleared — pull strokes to capture fresh packets...';
+          });
+        }
         dom.btnClosePaceCalib.addEventListener('click', () => dom.modalPaceCalib.classList.add('hidden'));
         dom.btnSavePaceCalib.addEventListener('click', () => {
-          savePaceCalibSettings(dom.selectPaceCalibMode.value);
+          savePaceCalibSettings(
+            dom.selectPaceCalibMode.value,
+            dom.selectDistanceSourceMode ? dom.selectDistanceSourceMode.value : state.distanceSourceMode
+          );
           dom.modalPaceCalib.classList.add('hidden');
-          showToast(`Pace calibration updated: ${dom.selectPaceCalibMode.options[dom.selectPaceCalibMode.selectedIndex].text}`, 'success');
+          showToast('Pace & distance calibration applied!', 'success');
         });
       }
 
